@@ -198,7 +198,7 @@ export const FIELD_LABELS = {
 // Текст снимка приложение не хранит, поэтому перечитать его нельзя.
 export const qtyMixedWithPrice = (it) => !it.deleted && !!it.importBlockId && it.qty > 1 && it.unitFen == null && it.paidFen === it.qty * 100;
 export function qtyFixList(items, events = []) {
-  const handQty = new Set(events.filter((e) => e.entity === 'item' && e.action !== 'import' && e.action !== 'create' && e.changes?.qty).map((e) => e.entityId));
+  const handQty = new Set(events.filter((e) => e.entity === 'item' && e.action !== 'import' && e.action !== 'create' && e.action !== 'paste' && e.changes?.qty).map((e) => e.entityId));
   return items.filter((it) => qtyMixedWithPrice(it) && !handQty.has(it.id));
 }
 

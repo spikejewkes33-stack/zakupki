@@ -104,7 +104,7 @@ export function SettingsScreen() {
       <h2>Журнал изменений</h2>
       <ul class="history">${events.map((e) => html`<li>
         <div class="muted small">${timeRu(e.at)} · ${ENT[e.entity] || e.entity} «${entityName(e)}» · ${e.action}</div>
-        ${e.action !== 'create' && Object.entries(e.changes).filter(([f]) => !['opis', 'sessions'].includes(f)).map(([f, [a, b]]) => html`<div class="small">${FIELD_LABELS[f] || f}: ${formatChange(f, a)} → <b>${formatChange(f, b)}</b></div>`)}
+        ${e.action !== 'create' && e.action !== 'paste' && Object.entries(e.changes).filter(([f]) => !['opis', 'sessions'].includes(f)).map(([f, [a, b]]) => html`<div class="small">${FIELD_LABELS[f] || f}: ${formatChange(f, a)} → <b>${formatChange(f, b)}</b></div>`)}
       </li>`)}</ul>
       ${S.state.events.length > n && html`<button class="btn block" onClick=${() => setN(n + 100)}>Показать ещё</button>`}
       ${!events.length && html`<${Empty}>Изменений пока нет</${Empty}>`}

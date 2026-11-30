@@ -5,7 +5,7 @@ import { diff, todayLocal, ITEM_FIELDS, PURCHASE_FIELDS, CLIENT_FIELDS, cargoIn,
 import { startSession as startS, finishSession as finishS } from './order.js';
 import { pairId } from './opis.js';
 import { DEFAULT_ROUNDING } from './money.js';
-import { emptyItem } from './model.js';
+import { emptyItem, TRACK_STATUS } from './model.js';
 import { ARRIVED, isArrived, receivedFixList, trackIndex, lookupTrack as findTrack, scanOutcome, statusBeforeArrival } from './arrivals.js';
 import { normalizeTrack } from './scan/track.js';
 
@@ -291,6 +291,28 @@ export const restoreItem = (id) => commit('items', id, { deleted: false }, 'rest
 export async function moveItem(id, clientId) {
   await ensureClientInPurchase(state.items.get(id).purchaseId, clientId);
   return commit('items', id, { clientId }, 'move');
+}
+
+// ——— Вставка списка с треками текстом (план — planPaste в pastelist.js) ———
+// Клиент по имени: есть — берётся, нет — создаётся. Товар: название и трек из строки, 1 шт., без цены,
+// статус «Трек-номер получен» (в «Не отсканированы», сканер отмечает как обычный). В истории — 'paste'.
+export async function applyPaste(pid, plan) {
+  let added = 0;
+  for (const g of plan.groups) {
+    if (!g.items.length) continue;
+    const cid = (g.clientId && state.clients.get(g.clientId) && !state.clients.get(g.clientId).deleted ? g.clientId : null)
+      || findClientByName(g.name)?.id || (await createClient({ name: g.name })).id;
+    await ensureClientInPurchase(pid, cid);
+    for (const it of g.items) {
+      await commit('items', null, () => {
+        const same = [...state.items.values()].filter((x) => x.purchaseId === pid);
+        const seq = same.reduce((m, x) => Math.max(m, x.seq || 0), 0) + 1;
+        return { ...emptyItem(pid, cid), name: it.name, track: it.track, qty: 1, status: TRACK_STATUS, seq, deleted: false };
+      }, 'paste');
+      added += 1;
+    }
+  }
+  return added;
 }
 
 // ——— «Забрать» из «Команды» iPhone ———

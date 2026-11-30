@@ -329,3 +329,11 @@ details summary { cursor: pointer; }
 .hand .pick b { font-size: 19px; }
 .hand-found { display: flex; flex-direction: column; gap: 6px; max-height: 40vh; overflow: auto; }
 #haptic { position: fixed; left: -100px; top: 0; opacity: 0; pointer-events: none; }
+
+/* Вставка списка с треками: предпросмотр */
+.paste-preview p { margin: 6px 0; }
+.paste-skipped { margin: 6px 0; padding-left: 18px; }
+.paste-skipped li { margin-bottom: 6px; overflow-wrap: anywhere; }
+.paste-group { border-top: 1px solid var(--line); padding: 8px 0; }
+.paste-group ul { margin: 6px 0 0; padding-left: 18px; }
+.paste-group li { overflow-wrap: anywhere; }

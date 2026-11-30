@@ -10,10 +10,11 @@ import { HistoryScreen, SettingsScreen } from './screens/other.js';
 import { ImportScreen } from './screens/import.js';
 import { HelpScreen } from './screens/help.js';
 import { ScanScreen, ArrivalsScreen } from './screens/scan.js';
+import { PasteScreen } from './screens/paste.js';
 
 const TABS = [
   { path: '/', label: 'Главная', icon: '⌂', match: (r) => r === '/' || r === '/settings' || r === '/import' || r === '/help' },
-  { path: '/purchases', label: 'Закупки', icon: '▤', match: (r) => /^\/(purchases|purchase\/|p\/|item\/)/.test(r) },
+  { path: '/purchases', label: 'Закупки', icon: '▤', match: (r) => /^\/(purchases|purchase\/|p\/|item\/|paste)/.test(r) },
   { path: '/clients', label: 'Клиенты', icon: '☺', match: (r) => /^\/client/.test(r) },
   { path: '/opis', label: 'Опись', icon: '≡', match: (r) => /^\/opis/.test(r) },
   { path: '/history', label: 'История', icon: '↺', match: (r) => /^\/history/.test(r) },
@@ -30,6 +31,8 @@ function screen({ path, query }) {
   if (path === '/') return html`<${Home} />`;
   if (path === '/purchases') return html`<${PurchaseList} />`;
   if (path === '/purchase/new') return html`<${PurchaseForm} />`;
+  if (path === '/paste') return html`<${PasteScreen} />`;
+  if ((m = path.match(/^\/p\/([^/]+)\/paste$/))) return html`<${PasteScreen} id=${m[1]} />`;
   if ((m = path.match(/^\/p\/([^/]+)\/edit$/))) return html`<${PurchaseForm} id=${m[1]} />`;
   if ((m = path.match(/^\/p\/([^/]+)\/all$/))) return html`<${PurchaseAllItems} id=${m[1]} />`;
   if ((m = path.match(/^\/p\/([^/]+)\/scan$/))) return html`<${ScanScreen} id=${m[1]} />`;

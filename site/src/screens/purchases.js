@@ -150,6 +150,7 @@ export function PurchaseList() {
   return html`<${Header} title="Закупки" right=${html`<a class="icon-btn" href="#/purchase/new" aria-label="Новая закупка">＋</a>`} />
   <main>
     <a class="btn primary block" href="#/purchase/new">+ Новая закупка</a>
+    <a class="btn block" href="#/paste">📋 Закупка из списка</a>
     <${Search} value=${q} onInput=${setQ} placeholder="Найти закупку" />
     <div class="list">
       ${list.map((p) => html`<${PurchaseRow} p=${p} />`)}
@@ -256,6 +257,7 @@ export function PurchaseScreen({ id }) {
         ${!ro && !active && html`<button class="btn" onClick=${() => S.saveSettings({ activePurchaseId: p.id })}>Сделать активной</button>`}
       </div>
       <button class="btn block" disabled=${!items.length} onClick=${copyList}>📋 Скопировать список</button>
+      ${!ro && html`<a class="btn block" href=${`#/p/${p.id}/paste`}>📥 Вставить список</a>`}
       <${ScanEntry} p=${p} />
     </section>
     <${OrderingPanel} p=${p} />

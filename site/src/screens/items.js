@@ -49,7 +49,7 @@ export function formatChange(field, v) {
   return String(v);
 }
 
-const ACTIONS = { import: 'Из «Команды» (PDD)', create: 'Создан', update: 'Изменён', move: 'Перенесён другому клиенту', delete: 'Удалён', restore: 'Восстановлен', 'qty-fix': 'Исправлено автоматически: количество было перепутано с ценой', 'scan-hand': 'Приехал: номер введён вручную в сканере' };
+const ACTIONS = { import: 'Из «Команды» (PDD)', create: 'Создан', update: 'Изменён', move: 'Перенесён другому клиенту', delete: 'Удалён', restore: 'Восстановлен', 'qty-fix': 'Исправлено автоматически: количество было перепутано с ценой', 'scan-hand': 'Приехал: номер введён вручную в сканере', paste: 'Добавлен из вставленного списка' };
 
 export function History({ id }) {
   const ev = S.eventsFor(id);
@@ -58,7 +58,7 @@ export function History({ id }) {
     <div class="eyebrow">История изменений</div>
     <ul class="history">${ev.map((e) => html`<li>
       <div class="muted small">${timeRu(e.at)} · ${ACTIONS[e.action] || e.action}</div>
-      ${e.action !== 'create' && Object.entries(e.changes).map(([f, [a, b]]) => html`<div class="small">${FIELD_LABELS[f] || f}: ${formatChange(f, a)} → <b>${formatChange(f, b)}</b></div>`)}
+      ${e.action !== 'create' && e.action !== 'paste' && Object.entries(e.changes).map(([f, [a, b]]) => html`<div class="small">${FIELD_LABELS[f] || f}: ${formatChange(f, a)} → <b>${formatChange(f, b)}</b></div>`)}
     </li>`)}</ul>
   </section>`;
 }
