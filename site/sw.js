@@ -35,6 +35,7 @@ const FILES = [
   'src/arrivals.js',
   'src/scan/track.js',
   'src/scan/match.js',
+  'src/scan/scanpasses.js',
   'src/scan/scanfilter.js',
   'src/scan/scanner.js',
   'src/scan/feedback.js',

@@ -108,3 +108,27 @@ test('закрытую закупку сканировать нельзя', asyn
   // и её треки больше не «другая закупка», а «нет в списке»
   assert.equal(S.lookupTrack('YT0000000000009'), null);
 });
+
+test('«слабое» чтение засчитывает только точный трек своей открытой закупки', () => {
+  assert.equal(S.exactTrack('777400000000004', 'nov'), '777400000000004');
+  assert.equal(S.exactTrack('*777400000000004*01', 'nov'), null); // трек внутри длинного кода — только строгое чтение
+  assert.equal(S.exactTrack('YT0000000000009', 'nov'), null); // трек закрытой «Декабрь»
+  assert.equal(S.exactTrack('QQ0000000000777', 'nov'), null);
+});
+
+test('«Ввести номер»: по последним цифрам находятся товары закупки, ручной ввод в истории отмечен «вручную»', async () => {
+  assert.deepEqual(S.findByEnding('004', 'nov'), []); // меньше 4 знаков — рано
+  assert.deepEqual(S.findByEnding('0009', 'nov'), []); // это трек другой закупки
+  const three = S.findByEnding('00002', 'nov'); // один трек — три товара посылки
+  assert.deepEqual(three.map((g) => [g.track, g.items.length]), [['JT0000000000002', 3]]);
+  const [g] = S.findByEnding('0004', 'nov');
+  assert.deepEqual(g.items.map((x) => x.id), ['плед']);
+
+  const r = await S.scanCode('nov', g.track, g.track, 'hand');
+  assert.equal(r.result, 'found');
+  assert.equal(S.state.items.get('плед').status, 7);
+  const ev = (await db.getAll('events')).filter((e) => e.entityId === 'плед' && e.changes?.status);
+  assert.equal(ev.at(-1).action, 'scan-hand');
+  assert.equal(r.rec.by, 'hand');
+  assert.equal((await db.scansOf('nov')).find((x) => x.id === r.rec.id).by, 'hand');
+});

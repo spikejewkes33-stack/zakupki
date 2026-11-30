@@ -52,12 +52,57 @@ function Result({ r, times }) {
   </div>`;
 }
 
+// «Ввести номер»: хватит последних 4–5 цифр трека. Подходящие неотсканированные товары закупки — кнопками,
+// один подходящий отмечается сразу по «Отметить». Номер целиком работает, как раньше (в т. ч. «нет в списке»).
+function HandEntry({ pid, onPick, onClose }) {
+  const [q, setQ] = useState('');
+  const [abc, setAbc] = useState(false);
+  const [note, setNote] = useState('');
+  const input = useRef(null);
+  useEffect(() => input.current?.focus(), [abc]);
+  const v = q.replace(/\s/g, '').toUpperCase();
+  const groups = S.findByEnding(v, pid);
+  const waiting = groups.filter((g) => g.items.some((it) => it.status < ARRIVED));
+  const submit = (e) => {
+    e.preventDefault();
+    if (!v) return;
+    if (waiting.length === 1) return onPick(waiting[0].track);
+    if (waiting.length > 1) return setNote('Подходят несколько — нажми нужный.');
+    if (groups.length === 1) return onPick(groups[0].track); // уже отсканирован: покажет «уже сканировали»
+    if (groups.length > 1) return setNote('Подходят несколько — нажми нужный.');
+    if (v.length >= 8) return onPick(v);
+    setNote('В этой закупке такого конца трека нет. Проверь цифры или введи номер целиком.');
+  };
+  return html`<form class="scan-cams hand" onSubmit=${submit}>
+    <p><b>Номер с коробки</b></p>
+    <input ref=${input} class="mono" inputmode=${abc ? 'text' : 'numeric'} autocomplete="off" autocapitalize="characters" spellcheck="false"
+      placeholder=${abc ? 'трек целиком' : 'последние 4–5 цифр'} value=${q} onInput=${(e) => { setQ(e.target.value); setNote(''); }} />
+    <p class="small muted">${note || 'Хватит последних 4–5 цифр трека.'}
+      ${!abc && html` <button type="button" class="linkish" onClick=${() => setAbc(true)}>Есть буквы?</button>`}</p>
+    <div class="hand-found">${groups.map((g) => {
+      const done = g.items.every((it) => it.status >= ARRIVED);
+      return html`<button type="button" class="btn block pick" key=${g.track} onClick=${() => onPick(g.track)}>
+        <span class="mono">${g.track.slice(0, g.track.length - v.length)}<b>${g.track.slice(-v.length)}</b></span>
+        <small>${g.items.map((it) => `${itemTitle(it)} · ${S.clientName(it.clientId)}`).join('; ')}${done ? ' · уже отсканирован' : ''}</small>
+      </button>`;
+    })}</div>
+    <button class="btn primary block">Отметить</button>
+    <button type="button" class="btn block" onClick=${onClose}>Отмена</button>
+  </form>`;
+}
+
+const HINT_AFTER_MS = 6000;
+
 // Полноэкранный сканер. Сверяет только с этой закупкой; закрытую сканировать нельзя.
 export function ScanScreen({ id }) {
   const p = S.purchaseById(id);
   const open = isOpen(p);
   const video = useRef(null);
-  const scan = useRef({ filter: new ScanFilter(), stream: null, loop: null, wake: null, torchOn: false, zoomAt: 0 });
+  const aim = useRef(null);
+  const scan = useRef({
+    filter: new ScanFilter(), stream: null, loop: null, wake: null, torchOn: false, zoomAt: 0, lastEventAt: 0, hinted: false,
+  });
+  const [hand, setHand] = useState(false);
   const [last, setLast] = useState(null);
   const [flash, setFlash] = useState({ kind: '', n: 0 });
   const [session, setSession] = useState({ found: 0, unknown: 0, repeat: 0 });
@@ -70,10 +115,10 @@ export function ScanScreen({ id }) {
     if (!open) go(`/p/${id}`);
   }, [open]);
 
-  async function show(code, track) {
+  async function show(code, track, by) {
     let r;
     try {
-      r = await S.scanCode(id, code, track);
+      r = await S.scanCode(id, code, track, by);
     } catch (e) {
       toast(e.message);
       return;
@@ -85,12 +130,27 @@ export function ScanScreen({ id }) {
     setFlash((f) => ({ kind: r.result, n: f.n + 1 }));
   }
 
-  // manual — номер введён руками или с фото: срабатывает сразу, без фильтра кадров.
-  function onCodes(codes, manual, now = performance.now()) {
-    const events = manual
-      ? codes.map((code) => ({ type: S.lookupTrack(code) ? 'match' : 'unknown', code, track: S.lookupTrack(code) }))
-      : scan.current.filter.feed(codes, now, S.lookupTrack, S.shapeScore);
-    for (const ev of events) show(ev.code, ev.type === 'match' ? ev.track : null);
+  // source: 'camera' — кадры камеры через фильтр; 'photo' и 'hand' (номер руками) — срабатывают сразу.
+  // weak — кадр «слабого» прохода: засчитывается только точный трек этой закупки, ни красного, ни фиолетового.
+  function onCodes(codes, source, now = performance.now(), weak = false) {
+    const s = scan.current;
+    let events;
+    if (source === 'camera') {
+      const lookup = weak ? (c) => S.exactTrack(c, id) : S.lookupTrack;
+      events = s.filter.feed(codes, now, lookup, S.shapeScore, { weak });
+    } else {
+      events = codes.map((code) => ({ type: S.lookupTrack(code) ? 'match' : 'unknown', code, track: S.lookupTrack(code) }));
+      // С фото: если трек нашёлся, остальные коды той же наклейки (номер заказа и т. п.) не красные.
+      if (events.some((e) => e.type === 'match')) events = events.filter((e) => e.type === 'match');
+    }
+    for (const ev of events) show(ev.code, ev.type === 'match' ? ev.track : null, source === 'hand' ? 'hand' : 'scan');
+    if (events.length) s.lastEventAt = now;
+    else if (source === 'camera' && !s.hinted && now - s.lastEventAt > HINT_AFTER_MS) {
+      // Кадры идут, а ничего не прочитано: одна подсказка за открытие сканера.
+      s.hinted = true;
+      toast(s.zoom ?'Не читается? Отодвинь телефон и нажми 2×. Или «Ввести номер» — хватит последних цифр'
+        : 'Не читается? Отодвинь телефон чуть дальше. Или «Ввести номер» — хватит последних цифр', 5000);
+    }
   }
 
   async function start(deviceId) {
@@ -103,8 +163,11 @@ export function ScanScreen({ id }) {
       return;
     }
     setCamErr(false);
-    setCtl({ torch: torchControl(s.stream), zoom: zoomControl(s.stream) });
-    s.loop = createScanLoop(video.current, (codes, now) => onCodes(codes, false, now));
+    const zoom = zoomControl(s.stream);
+    s.zoom = Boolean(zoom);
+    setCtl({ torch: torchControl(s.stream), zoom });
+    s.lastEventAt = performance.now();
+    s.loop = createScanLoop(video.current, (codes, now, { weak }) => onCodes(codes, 'camera', now, weak), { aim: aim.current });
     s.loop.start();
     navigator.wakeLock?.request('screen').then((l) => (s.wake = l)).catch(() => {});
   }
@@ -133,16 +196,17 @@ export function ScanScreen({ id }) {
   const times = last?.result === 'repeat' ? arrivalTimes(S.state.events) : new Map();
   const manual = () => {
     unlockAudio();
-    const code = prompt('Трек-номер с коробки');
-    if (code?.trim()) onCodes([code.trim()], true);
+    setHand(true);
   };
   const fromPhoto = async (e) => {
     const f = e.target.files[0];
     e.target.value = '';
     if (!f) return;
-    const codes = await decodeImage(f).catch(() => []);
+    const { strict, weak } = await decodeImage(f).catch(() => ({ strict: [], weak: [] }));
+    // Со «слабых» проходов берём только точные треки этой закупки.
+    const codes = [...new Set([...strict, ...weak.filter((c) => S.exactTrack(c, id))])];
     if (!codes.length) toast('На фото штрихкод не найден');
-    else onCodes(codes, true);
+    else onCodes(codes, 'photo');
   };
   const pickCamera = async () => {
     const list = await listCameras();
@@ -156,7 +220,7 @@ export function ScanScreen({ id }) {
   };
   return html`<section class="scanner">
     <video ref=${video} playsinline muted></video>
-    <div class="aim"></div>
+    <div class="aim" ref=${aim}></div>
     <header class="scan-top">
       <a class="pill" href=${`#/p/${id}/arrived`}>Готово</a>
       <span class="pill scan-count">${l.done} из ${l.total}</span>
@@ -190,6 +254,10 @@ export function ScanScreen({ id }) {
       ${cams.map((c, i) => html`<button class="btn block" onClick=${() => useCamera(c.deviceId)}>${c.label || `Камера ${i + 1}`}</button>`)}
       <button class="btn block" onClick=${() => setCams(null)}>Отмена</button>
     </div>`}
+    ${hand && html`<${HandEntry} pid=${id} onClose=${() => setHand(false)} onPick=${(code) => {
+      setHand(false);
+      onCodes([code], 'hand');
+    }} />`}
   </section>`;
 }
 

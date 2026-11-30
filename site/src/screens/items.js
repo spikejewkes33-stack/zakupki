@@ -49,7 +49,7 @@ export function formatChange(field, v) {
   return String(v);
 }
 
-const ACTIONS = { import: 'Из «Команды» (PDD)', create: 'Создан', update: 'Изменён', move: 'Перенесён другому клиенту', delete: 'Удалён', restore: 'Восстановлен', 'qty-fix': 'Исправлено автоматически: количество было перепутано с ценой' };
+const ACTIONS = { import: 'Из «Команды» (PDD)', create: 'Создан', update: 'Изменён', move: 'Перенесён другому клиенту', delete: 'Удалён', restore: 'Восстановлен', 'qty-fix': 'Исправлено автоматически: количество было перепутано с ценой', 'scan-hand': 'Приехал: номер введён вручную в сканере' };
 
 export function History({ id }) {
   const ev = S.eventsFor(id);

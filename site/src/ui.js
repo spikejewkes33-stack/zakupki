@@ -145,16 +145,16 @@ export function Sheet({ title, onClose, children }) {
 
 let toastSet = null;
 export function Toasts() {
-  const [msg, setMsg] = useState('');
+  const [msg, setMsg] = useState(null);
   toastSet = setMsg;
   useEffect(() => {
     if (!msg) return undefined;
-    const t = setTimeout(() => setMsg(''), 2600);
+    const t = setTimeout(() => setMsg(null), msg.ms);
     return () => clearTimeout(t);
   }, [msg]);
-  return msg ? html`<div class="toast" role="status">${msg}</div>` : null;
+  return msg ? html`<div class="toast" role="status">${msg.text}</div>` : null;
 }
-export const toast = (m) => toastSet?.(m);
+export const toast = (text, ms = 2600) => toastSet?.({ text, ms });
 
 // Готовый файл: отдельная кнопка, чтобы меню «Поделиться» на iPhone открывалось прямо от нажатия.
 export function FileReady({ file, onClose, onSaved }) {

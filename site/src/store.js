@@ -385,18 +385,43 @@ export function shapeScore(code) {
   return (tracks.some((t) => prefix(t) === prefix(norm)) ? 2 : 0) + (tracks.some((t) => t.length === norm.length) ? 1 : 0);
 }
 
+// Трек открытой закупки pid, если код точно равен ему, иначе null. Для «слабого» чтения сканера:
+// без «трека внутри кода» и без других закупок, поэтому от него не бывает ни красного, ни фиолетового.
+export function exactTrack(code, pid) {
+  const norm = normalizeTrack(code);
+  return (openIndex().get(norm) || []).some((it) => it.purchaseId === pid) ? norm : null;
+}
+
+// «Ввести номер» в сканере: товары закупки pid, у которых трек кончается на эти знаки (от 4).
+// Группы по треку [{ track, items }], сначала с неотсканированными товарами.
+export function findByEnding(ending, pid) {
+  const tail = normalizeTrack(ending);
+  if (tail.length < 4) return [];
+  const groups = new Map();
+  for (const it of itemsOf(pid)) {
+    const t = normalizeTrack(it.track || '');
+    if (!t || !t.endsWith(tail)) continue;
+    if (!groups.has(t)) groups.set(t, []);
+    groups.get(t).push(it);
+  }
+  const waiting = (g) => g.items.some((it) => !isArrived(it));
+  return [...groups].map(([track, items]) => ({ track, items })).sort((a, b) => waiting(b) - waiting(a));
+}
+
 // Скан посылки в закупке pid: track — трек из открытых закупок (lookupTrack) или null, если кода нет нигде.
 // Товары этой закупки с треком получают «Приехал», в журнал 'scans' пишется запись — всё одной транзакцией.
+// by: 'scan' — камера или фото, 'hand' — номер введён руками (в истории товара действие 'scan-hand').
 // Сканы идут в общей очереди: быстрая серия не теряет и не задваивает отметки.
-export function scanCode(pid, code, track) {
+export function scanCode(pid, code, track, by = 'scan') {
   return serial(async () => {
     const p = state.purchases.get(pid);
     if (!p || p.archived || p.deleted) throw new Error('Закупка закрыта: сканировать нельзя');
     const out = scanOutcome(track, trackIndex([...state.items.values()], purchaseById), pid);
-    const changes = out.fresh.map((it) => prepare('items', it.id, { status: ARRIVED }, 'scan')).filter(Boolean);
+    const action = by === 'hand' ? 'scan-hand' : 'scan';
+    const changes = out.fresh.map((it) => prepare('items', it.id, { status: ARRIVED }, action)).filter(Boolean);
     const rec = {
       id: uuid(), at: nowIso(), deviceId: state.deviceId, purchaseId: pid, code: normalizeTrack(code), track: track || null,
-      result: out.result, itemIds: out.items.map((it) => it.id), otherPids: out.otherPids,
+      result: out.result, itemIds: out.items.map((it) => it.id), otherPids: out.otherPids, by,
     };
     await db.putMany([...changes.flatMap(toWrite), ['scans', rec]]);
     changes.forEach(apply);
