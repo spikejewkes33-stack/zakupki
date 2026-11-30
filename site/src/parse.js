@@ -1,5 +1,7 @@
-// Перенесено из «Посылок» (parcel-scanner 9dc1dde, site/src/parse.js) без изменений. Одна копия на всё приложение:
+// Перенесено из «Посылок» (parcel-scanner 9dc1dde, site/src/parse.js). Одна копия на всё приложение:
 // scan/track.js и tests/fixtures/posylki-parse.js берут отсюда.
+// Отличие от «Посылок» одно: splitGlued — список, пришедший одной строкой, режется на строки до разбора.
+// Многострочный текст разбирается как в «Посылках» (сверено на их примерах, tests/pastelist.test.js).
 // Разбор текста заметки: «закупка → получатели → строки "N. Товар ТРЕК"».
 // Трек всегда хранится строкой: ведущие нули и буквы не теряются.
 
@@ -32,13 +34,45 @@ function findTrack(tokens) {
   return null;
 }
 
+const NUM_TOKEN_RE = /^\d{1,4}[.)]$/;
+const isTrackToken = (t) => looksLikeTrack(normalizeTrack(t.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '')));
+
+/**
+ * Список, пришедший одной строкой (переносы склеились в мессенджере):
+ * «вика 1. шапка ТРЕК 2. кофта ТРЕК соня 3. шарф ТРЕК». Режется перед каждым «N.» и после каждого трека,
+ * слова между треком и следующим «N.» становятся строкой-получателем. Режется только строка,
+ * где треков два и больше, или есть «N.» не в начале и трек после него. Обычная «N. Товар ТРЕК» не трогается.
+ */
+export function splitGlued(line) {
+  const tokens = line.replace(MARKER_RE, '').split(/\s+/).filter(Boolean);
+  const tracks = tokens.filter(isTrackToken).length;
+  const lastTrack = tokens.findLastIndex(isTrackToken);
+  const numInside = tokens.some((t, i) => i > 0 && i < lastTrack && NUM_TOKEN_RE.test(t));
+  if (tracks < 2 && !(tracks === 1 && numInside && !NUM_TOKEN_RE.test(tokens[0]))) return [line];
+  const out = [];
+  let cur = [];
+  for (const t of tokens) {
+    if (NUM_TOKEN_RE.test(t) && cur.length) {
+      out.push(cur.join(' '));
+      cur = [];
+    }
+    cur.push(t);
+    if (isTrackToken(t)) {
+      out.push(cur.join(' '));
+      cur = [];
+    }
+  }
+  if (cur.length) out.push(cur.join(' '));
+  return out;
+}
+
 /**
  * Разбирает текст заметки.
  * @returns {{ title: string, items: Array<{recipient:string, n:string, name:string, track:string, checked:boolean, line:string}>, skipped: string[] }}
  */
 export function parseNote(text) {
   const lines = String(text).replace(/\r/g, '').split('\n').map((l) => l.replace(/ /g, ' ').trim());
-  const nonEmpty = lines.filter(Boolean);
+  const nonEmpty = lines.filter(Boolean).flatMap(splitGlued);
   const items = [];
   const skipped = [];
   let title = '';
