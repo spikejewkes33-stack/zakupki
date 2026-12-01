@@ -337,3 +337,13 @@ details summary { cursor: pointer; }
 .paste-group { border-top: 1px solid var(--line); padding: 8px 0; }
 .paste-group ul { margin: 6px 0 0; padding-left: 18px; }
 .paste-group li { overflow-wrap: anywhere; }
+
+/* «Цены»: товары без цены строками — название, цена, количество */
+.prices-count { margin: 6px 0; font-size: 1.05rem; }
+.prices-group h2 { margin: 0 0 4px; font-size: 1rem; }
+.price-row { display: grid; grid-template-columns: 1fr 5.5rem; gap: 4px 8px; border-top: 1px solid var(--line); padding: 8px 0; }
+.price-row:first-of-type { border-top: 0; }
+.price-name { grid-column: 1 / -1; overflow-wrap: anywhere; }
+.price-row label { font-size: .85rem; }
+.price-row input { width: 100%; }
+.price-row .error, .price-row .warn-text { grid-column: 1 / -1; }

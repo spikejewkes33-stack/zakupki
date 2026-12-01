@@ -35,7 +35,7 @@ function PurchaseStats({ p }) {
     <${Stat} label="сумма, BYN" value=${fmtByn(t.kop).replace(' BYN', '')} tone="accent" />
   </div>
   <p class="muted small">Всего штук: ${t.qty}</p>
-  ${t.noPrice > 0 && html`<p class="warn-text small">Без цены: ${t.noPrice} — они не вошли в суммы.</p>`}`;
+  ${t.noPrice > 0 && html`<p class="warn-text small">Без цены: ${t.noPrice} — они не вошли в суммы. <a class="btn small" href=${`#/p/${p.id}/prices`}>Указать цены</a></p>`}`;
 }
 
 // Разбивка активной закупки по карго (есть, только если карго заведены): штуки, отправлено, сумма.

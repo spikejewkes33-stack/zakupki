@@ -219,7 +219,7 @@ export function OpisScreen({ id }) {
         </div>
       </div>`)}
     </section>`}
-    ${o.noPrice > 0 && html`<div class="card warn">${o.noPrice} шт. без цены — их стоимость не посчитана. Укажите цены в товарах.</div>`}
+    ${o.noPrice > 0 && html`<div class="card warn">${o.noPrice} шт. без цены — их стоимость не посчитана. <a class="btn small" href=${`#/p/${p.id}/prices`}>Указать цены</a></div>`}
     ${needName.length > 0 && html`<section class="card warn">
       <div class="eyebrow">Нужно русское название (${needName.length})</div>
       <p class="small">Без него опись не выгрузится: в описи только русские названия. Впишите один раз — такие же товары дальше назовутся сами.</p>

@@ -1,6 +1,6 @@
 // Вставка списка с треками текстом: «Закупка из списка» (новая закупка) и «Вставить список» (в открытую).
 // Сначала предпросмотр, сохраняется только по кнопке. Разбор и план — pastelist.js.
-import { html, useState, Header, Empty, go, toast } from '../ui.js';
+import { html, useState, Header, Empty, go } from '../ui.js';
 import * as S from '../store.js';
 import { planPaste } from '../pastelist.js';
 import { todayLocal } from '../model.js';
@@ -25,7 +25,19 @@ export function PasteScreen({ id }) {
   const [showSkipped, setShowSkipped] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
+  const [done, setDone] = useState(null); // { pid, added } — после сохранения: «Указать цены сейчас» / «Позже»
 
+  if (done) {
+    return html`<${Header} title="Список добавлен" back=${`/p/${done.pid}`} />
+    <main>
+      <section class="card">
+        <h2>Добавлено: ${done.added} ${plural(done.added, 'товар', 'товара', 'товаров')}</h2>
+        <p>У них нет цены, поэтому в суммах и описи они идут по 0,00. Цены можно вписать списком сразу или потом — кнопкой «Указать цены» в закупке.</p>
+      </section>
+      <a class="btn primary block big" href=${`#/p/${done.pid}/prices`}>Указать цены сейчас</a>
+      <a class="btn block" href=${`#/p/${done.pid}`}>Позже</a>
+    </main>`;
+  }
   if (id && (!p || p.deleted)) return html`<${Header} title="Вставить список" back="/purchases" /><main><${Empty}>Закупка не найдена</${Empty}></main>`;
   if (p?.archived) return html`<${Header} title="Вставить список" back=${`/p/${id}`} /><main><${Empty}>Закупка закрыта: добавлять в неё нельзя</${Empty}></main>`;
 
@@ -49,8 +61,9 @@ export function PasteScreen({ id }) {
     }
     setBusy(true);
     const added = await S.applyPaste(pid, plan);
-    toast(`Добавлено: ${added} ${plural(added, 'товар', 'товара', 'товаров')}`);
-    go(`/p/${pid}`);
+    setBusy(false);
+    if (added) setDone({ pid, added });
+    else go(`/p/${pid}`);
     return undefined;
   };
 

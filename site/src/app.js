@@ -11,6 +11,7 @@ import { ImportScreen } from './screens/import.js';
 import { HelpScreen } from './screens/help.js';
 import { ScanScreen, ArrivalsScreen } from './screens/scan.js';
 import { PasteScreen } from './screens/paste.js';
+import { PricesScreen } from './screens/prices.js';
 
 const TABS = [
   { path: '/', label: 'Главная', icon: '⌂', match: (r) => r === '/' || r === '/settings' || r === '/import' || r === '/help' },
@@ -33,6 +34,7 @@ function screen({ path, query }) {
   if (path === '/purchase/new') return html`<${PurchaseForm} />`;
   if (path === '/paste') return html`<${PasteScreen} />`;
   if ((m = path.match(/^\/p\/([^/]+)\/paste$/))) return html`<${PasteScreen} id=${m[1]} />`;
+  if ((m = path.match(/^\/p\/([^/]+)\/prices$/))) return html`<${PricesScreen} id=${m[1]} />`;
   if ((m = path.match(/^\/p\/([^/]+)\/edit$/))) return html`<${PurchaseForm} id=${m[1]} />`;
   if ((m = path.match(/^\/p\/([^/]+)\/all$/))) return html`<${PurchaseAllItems} id=${m[1]} />`;
   if ((m = path.match(/^\/p\/([^/]+)\/scan$/))) return html`<${ScanScreen} id=${m[1]} />`;
