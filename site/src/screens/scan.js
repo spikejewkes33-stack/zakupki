@@ -5,6 +5,7 @@ import * as S from '../store.js';
 import { itemTitle, matchItem, sortItems } from '../model.js';
 import { ARRIVED, arrivalLists, arrivalTimes, missingCodes } from '../arrivals.js';
 import { ScanFilter } from '../scan/scanfilter.js';
+import { normalizeTrack } from '../scan/track.js';
 import { openCamera, closeCamera, createScanLoop, decodeImage, listCameras, torchControl, zoomControl } from '../scan/scanner.js';
 import { signal, soundOn, setSound, unlockAudio } from '../scan/feedback.js';
 
@@ -66,6 +67,11 @@ function HandEntry({ pid, onPick, onClose }) {
   const submit = (e) => {
     e.preventDefault();
     if (!v) return;
+    // Те же последние цифры есть в другой открытой закупке — сама не отмечаем, только нажатием.
+    const elsewhere = S.purchasesWithEnding(v, pid);
+    if (groups.length && elsewhere.length) {
+      return setNote(`Такие же последние цифры есть в закупке «${elsewhere.join('», «')}». Сверь трек с наклейкой и нажми товар, если это он.`);
+    }
     if (waiting.length === 1) return onPick(waiting[0].track);
     if (waiting.length > 1) return setNote('Подходят несколько — нажми нужный.');
     if (groups.length === 1) return onPick(groups[0].track); // уже отсканирован: покажет «уже сканировали»
@@ -103,6 +109,7 @@ export function ScanScreen({ id }) {
     filter: new ScanFilter(), stream: null, loop: null, wake: null, torchOn: false, zoomAt: 0, lastEventAt: 0, hinted: false,
   });
   const [hand, setHand] = useState(false);
+  const [photoAsk, setPhotoAsk] = useState(null);
   const [last, setLast] = useState(null);
   const [flash, setFlash] = useState({ kind: '', n: 0 });
   const [session, setSession] = useState({ found: 0, unknown: 0, repeat: 0 });
@@ -131,13 +138,14 @@ export function ScanScreen({ id }) {
   }
 
   // source: 'camera' — кадры камеры через фильтр; 'photo' и 'hand' (номер руками) — срабатывают сразу.
-  // weak — кадр «слабого» прохода: засчитывается только точный трек этой закупки, ни красного, ни фиолетового.
-  function onCodes(codes, source, now = performance.now(), weak = false) {
+  // info.weak — кадр «слабого» прохода: засчитывается только точный трек этой закупки, ни красного, ни фиолетового;
+  // info.places — где коды в кадре (правило «одна наклейка — один трек», scanfilter.js).
+  function onCodes(codes, source, now = performance.now(), { weak = false, places } = {}) {
     const s = scan.current;
     let events;
     if (source === 'camera') {
       const lookup = weak ? (c) => S.exactTrack(c, id) : S.lookupTrack;
-      events = s.filter.feed(codes, now, lookup, S.shapeScore, { weak });
+      events = s.filter.feed(codes, now, lookup, S.shapeScore, { weak, places });
     } else {
       events = codes.map((code) => ({ type: S.lookupTrack(code) ? 'match' : 'unknown', code, track: S.lookupTrack(code) }));
       // С фото: если трек нашёлся, остальные коды той же наклейки (номер заказа и т. п.) не красные.
@@ -145,7 +153,11 @@ export function ScanScreen({ id }) {
     }
     for (const ev of events) show(ev.code, ev.type === 'match' ? ev.track : null, source === 'hand' ? 'hand' : 'scan');
     if (events.length) s.lastEventAt = now;
-    else if (source === 'camera' && !s.hinted && now - s.lastEventAt > HINT_AFTER_MS) {
+    else if (source === 'camera' && !s.hinted && s.filter.doubtAt === now) {
+      // Номер читается неуверенно (то так, то с ошибкой): сразу предлагаем ввести цифры.
+      s.hinted = true;
+      toast('Номер читается неуверенно. Нажми «Ввести номер» — хватит последних 5 цифр', 5000);
+    } else if (source === 'camera' && !s.hinted && now - s.lastEventAt > HINT_AFTER_MS) {
       // Кадры идут, а ничего не прочитано: одна подсказка за открытие сканера.
       s.hinted = true;
       toast(s.zoom ?'Не читается? Отодвинь телефон и нажми 2×. Или «Ввести номер» — хватит последних цифр'
@@ -167,7 +179,7 @@ export function ScanScreen({ id }) {
     s.zoom = Boolean(zoom);
     setCtl({ torch: torchControl(s.stream), zoom });
     s.lastEventAt = performance.now();
-    s.loop = createScanLoop(video.current, (codes, now, { weak }) => onCodes(codes, 'camera', now, weak), { aim: aim.current });
+    s.loop = createScanLoop(video.current, (codes, now, info) => onCodes(codes, 'camera', now, info), { aim: aim.current });
     s.loop.start();
     navigator.wakeLock?.request('screen').then((l) => (s.wake = l)).catch(() => {});
   }
@@ -203,10 +215,21 @@ export function ScanScreen({ id }) {
     e.target.value = '';
     if (!f) return;
     const { strict, weak } = await decodeImage(f).catch(() => ({ strict: [], weak: [] }));
-    // Со «слабых» проходов берём только точные треки этой закупки.
-    const codes = [...new Set([...strict, ...weak.filter((c) => S.exactTrack(c, id))])];
-    if (!codes.length) toast('На фото штрихкод не найден');
-    else onCodes(codes, 'photo');
+    if (strict.some((c) => S.lookupTrack(c))) return onCodes(strict, 'photo');
+    // Строгое чтение трека не нашло. Слабое (точный трек этой закупки) с одного фото не подтвердить
+    // вторым кадром, поэтому спрашиваем: «Это она?».
+    const guess = [...new Set(weak.map((c) => S.exactTrack(c, id)).filter(Boolean))];
+    if (guess.length) return setPhotoAsk({ tracks: guess, strict });
+    if (strict.length) onCodes(strict, 'photo');
+    else toast('На фото штрихкод не найден');
+    return undefined;
+  };
+  // Ответ на «Это она?»: да — отмечаем как скан; нет — прочитанное строго (например, чужой трек) как раньше.
+  const answerPhoto = (track) => {
+    const a = photoAsk;
+    setPhotoAsk(null);
+    if (track) onCodes([track], 'photo');
+    else if (a.strict.length) onCodes(a.strict, 'photo');
   };
   const pickCamera = async () => {
     const list = await listCameras();
@@ -253,6 +276,15 @@ export function ScanScreen({ id }) {
       <p class="small">Для близких коробок на iPhone Pro лучше «тройная» или «двойная широкоугольная».</p>
       ${cams.map((c, i) => html`<button class="btn block" onClick=${() => useCamera(c.deviceId)}>${c.label || `Камера ${i + 1}`}</button>`)}
       <button class="btn block" onClick=${() => setCams(null)}>Отмена</button>
+    </div>`}
+    ${photoAsk && html`<div class="scan-cams hand">
+      <p><b>На фото похоже на эту посылку. Это она?</b></p>
+      <p class="small muted">Сверь последние цифры с наклейкой.</p>
+      ${photoAsk.tracks.map((t) => html`<button class="btn block pick" key=${t} onClick=${() => answerPhoto(t)}>
+        <span class="mono">${t.slice(0, -5)}<b>${t.slice(-5)}</b></span>
+        <small>${S.itemsOf(id).filter((it) => normalizeTrack(it.track || '') === t).map((it) => `${itemTitle(it)} · ${S.clientName(it.clientId)}`).join('; ')}</small>
+      </button>`)}
+      <button class="btn block" onClick=${() => answerPhoto(null)}>Нет, не она</button>
     </div>`}
     ${hand && html`<${HandEntry} pid=${id} onClose=${() => setHand(false)} onPick=${(code) => {
       setHand(false);

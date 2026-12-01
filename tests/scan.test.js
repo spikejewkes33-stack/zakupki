@@ -96,13 +96,13 @@ test('«Нет в списке»: по коду, сколько раз, отку
   assert.deepEqual(list[1].otherPids, ['dec']);
 });
 
-test('фильтр кадров: код в кадре срабатывает один раз, чужой код — красный после задержки', () => {
+test('фильтр кадров: код в кадре срабатывает один раз, непохожий чужой код — красный после задержки (похожий глушит правило «одна наклейка — один трек»)', () => {
   const f = new ScanFilter({ holdMs: 1500, unknownDelayMs: 700 });
   const look = (c) => lookupTrack(c, index);
   assert.deepEqual(f.feed(['JT0000000000002'], 0, look).map((e) => e.type), ['match']);
   assert.deepEqual(f.feed(['JT0000000000002'], 100, look), []);
-  assert.deepEqual(f.feed(['QQ0000000000777'], 200, look), []);
-  assert.deepEqual(f.feed(['QQ0000000000777'], 950, look).map((e) => e.type), ['unknown']);
+  assert.deepEqual(f.feed(['QQ9876543219777'], 200, look), []);
+  assert.deepEqual(f.feed(['QQ9876543219777'], 950, look).map((e) => e.type), ['unknown']);
 });
 
 test('правило «похоже на трек» одно на «Скопировать список» и сканер', () => {

@@ -1,4 +1,4 @@
-// Перенесено из «Посылок» (parcel-scanner 9dd4b33) без изменений.
+// Перенесено из «Посылок» (parcel-scanner 39928b6) без изменений.
 // Проходы распознавания: какой кусок кадра и как подготовить перед zxing.
 // Без DOM и без экранов: сюда приходят пиксели, отсюда уходят тексты кодов. Работает и в node (стенд tests/bench).
 //
@@ -20,7 +20,8 @@ export const STRICT_OPTIONS = {
 };
 
 // «Слабое» чтение подготовленной полосы: только линейные коды, достаточно одной строки.
-// Его результат засчитывается, только если код точно совпал с треком открытой закупки.
+// Его результат засчитывается, только если код точно совпал с треком открытой закупки
+// и прочитан так в двух кадрах (ScanFilter в scanfilter.js; фото — после «Это она?»).
 const WEAK_OPTIONS = {
   formats: ['Code128', 'Code39', 'Code93', 'ITF', 'Codabar'],
   tryHarder: true,
@@ -98,18 +99,30 @@ export function straighten(img, angle = 0, along = 1) {
 
 /**
  * Один проход. read — функция zxing readBarcodes; frame — { full, aim } (картинки RGBA, aim может не быть).
- * Возвращает { codes, strict }: strict = false значит «слабое» чтение (только точное совпадение с треком).
+ * Возвращает { codes, strict, places }: strict = false значит «слабое» чтение (только точное совпадение с треком);
+ * places[i] — где код codes[i] в кадре строгого прохода { x, y, len } (центр и длина), у слабого — нет.
  */
 export async function runPass(read, pass, frame) {
   if (pass.region === 'full' || !frame.aim) {
-    const res = await read(frame.full, STRICT_OPTIONS);
-    return { codes: texts(res), strict: true };
+    const res = valid(await read(frame.full, STRICT_OPTIONS));
+    return { codes: res.map((r) => r.text), strict: true, places: res.map(place) };
   }
   const img = straighten(frame.aim, pass.angle, pass.along);
-  const res = await read(img, WEAK_OPTIONS);
-  return { codes: texts(res), strict: false };
+  const res = valid(await read(img, WEAK_OPTIONS));
+  return { codes: res.map((r) => r.text), strict: false, places: [] };
 }
 
-function texts(results) {
-  return results.filter((r) => r.isValid && r.text).map((r) => r.text);
+function valid(results) {
+  return results.filter((r) => r.isValid && r.text);
+}
+
+function place({ position: p }) {
+  if (!p) return undefined;
+  const pts = [p.topLeft, p.topRight, p.bottomRight, p.bottomLeft];
+  const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+  return {
+    x: pts.reduce((s, q) => s + q.x, 0) / 4,
+    y: pts.reduce((s, q) => s + q.y, 0) / 4,
+    len: Math.max(dist(p.topLeft, p.topRight), dist(p.topLeft, p.bottomLeft)),
+  };
 }

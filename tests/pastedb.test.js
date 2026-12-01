@@ -75,3 +75,14 @@ test('закупка без цен: суммы 0, «без цены» счита
   const rows = exportRows(buildOpis(items, S.purchaseById(pid)));
   assert.equal(rows.length > 0, true);
 });
+
+test('«Ввести номер»: те же последние цифры в другой открытой закупке — отмечать только нажатием', async () => {
+  const other = await S.createPurchase({ name: 'Другая', startDate: '2026-12-06', rateMicro: 450000 });
+  await S.applyPaste(other.id, planPaste('Ира\n1. Сумка YT0000099000104', { clients: [...S.state.clients.values()] }));
+  assert.deepEqual(S.purchasesWithEnding('0104', pid), ['Другая']);
+  assert.deepEqual(S.purchasesWithEnding('00104', other.id), ['Закупка 5.12']);
+  assert.deepEqual(S.purchasesWithEnding('104', pid), []); // меньше 4 знаков — рано
+  assert.deepEqual(S.purchasesWithEnding('0105', pid), []);
+  await S.archivePurchase(other.id, true); // закрытая закупка не мешает
+  assert.deepEqual(S.purchasesWithEnding('0104', pid), []);
+});

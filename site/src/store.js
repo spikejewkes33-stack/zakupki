@@ -430,6 +430,17 @@ export function findByEnding(ending, pid) {
   return [...groups].map(([track, items]) => ({ track, items })).sort((a, b) => waiting(b) - waiting(a));
 }
 
+// Названия других открытых закупок, где есть трек с таким же концом (тогда «Ввести номер» не отмечает сам).
+export function purchasesWithEnding(ending, exceptPid) {
+  const tail = normalizeTrack(ending);
+  if (tail.length < 4) return [];
+  const ids = new Set();
+  for (const [t, items] of openIndex()) {
+    if (t.endsWith(tail)) items.forEach((it) => it.purchaseId !== exceptPid && ids.add(it.purchaseId));
+  }
+  return [...ids].map((id) => purchaseById(id)?.name || '?');
+}
+
 // Скан посылки в закупке pid: track — трек из открытых закупок (lookupTrack) или null, если кода нет нигде.
 // Товары этой закупки с треком получают «Приехал», в журнал 'scans' пишется запись — всё одной транзакцией.
 // by: 'scan' — камера или фото, 'hand' — номер введён руками (в истории товара действие 'scan-hand').
