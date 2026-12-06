@@ -12,6 +12,7 @@ import { HelpScreen } from './screens/help.js';
 import { ScanScreen, ArrivalsScreen } from './screens/scan.js';
 import { PasteScreen } from './screens/paste.js';
 import { PricesScreen } from './screens/prices.js';
+import { CargoCheck } from './screens/cargocheck.js';
 
 const TABS = [
   { path: '/', label: 'Главная', icon: '⌂', match: (r) => r === '/' || r === '/settings' || r === '/import' || r === '/help' },
@@ -43,6 +44,7 @@ function screen({ path, query }) {
   if ((m = path.match(/^\/p\/([^/]+)$/))) return html`<${PurchaseScreen} id=${m[1]} />`;
   if (path === '/item/new') return html`<${ItemForm} query=${query} />`;
   if ((m = path.match(/^\/item\/([^/]+)$/))) return html`<${ItemForm} id=${m[1]} query=${query} />`;
+  if ((m = path.match(/^\/clients\/check\/([^/]*)$/))) return html`<${CargoCheck} cargoId=${m[1]} />`;
   if (path === '/clients') return html`<${ClientList} />`;
   if ((m = path.match(/^\/client\/([^/]+)$/))) return html`<${ClientCard} id=${m[1]} />`;
   if ((m = path.match(/^\/opis(?:\/([^/]+))?$/))) return html`<${OpisScreen} id=${m[1]} />`;

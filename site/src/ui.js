@@ -69,7 +69,7 @@ export function PhotoViewer() {
   </div>`;
 }
 
-function Thumb({ id }) {
+export function Thumb({ id }) {
   const url = usePhotoUrl(id);
   return html`<button class="thumb" aria-label="Фото крупно" onClick=${(e) => { e.preventDefault(); e.stopPropagation(); showPhoto(id); }}>
     ${url ? html`<img src=${url} alt="" loading="lazy" />` : html`<span>📷</span>`}

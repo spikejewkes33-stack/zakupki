@@ -347,3 +347,14 @@ details summary { cursor: pointer; }
 .price-row label { font-size: .85rem; }
 .price-row input { width: 100%; }
 .price-row .error, .price-row .warn-text { grid-column: 1 / -1; }
+
+/* «Сверка с карго»: блоки расхождений, трек и под ним его товары */
+.check-block summary { cursor: pointer; padding: 2px 0 6px; }
+.check-block > .btn { margin: 4px 0 6px; }
+.check-track { border-top: 1px solid var(--line); padding: 8px 0 4px; }
+.check-track .mono { overflow-wrap: anywhere; font-weight: 600; }
+.check-item { padding-left: 8px; }
+.check-junk summary { cursor: pointer; }
+.check-junk p { overflow-wrap: anywhere; }
+.cargo-head { flex-wrap: wrap; }
+.cargo-actions { display: flex; flex-wrap: wrap; gap: 8px; }

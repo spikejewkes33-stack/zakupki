@@ -113,7 +113,8 @@ export function ClientList() {
     <button class="btn block" onClick=${() => setManage(true)}>${cargos.length ? 'Карго: добавить, переименовать, удалить' : '+ Разделить клиентов по карго'}</button>
     ${groups.map((g) => html`${!g.plain && html`<div class="cargo-head">
         <h3>${g.cargo ? g.cargo.name : 'Без карго'} · ${g.pairs.length + g.clients.length}</h3>
-        ${g.cargo && html`<button class="btn small" onClick=${() => copyCargo(g.cargo)}>📋 Скопировать</button>`}
+        ${g.cargo && html`<div class="cargo-actions"><button class="btn small" onClick=${() => copyCargo(g.cargo)}>📋 Скопировать</button>
+          <a class="btn small" href=${`#/clients/check/${g.cargo.id}`}>Сверить с карго</a></div>`}
       </div>`}
       <div class="list">${g.pairs.map(pairRow)}${g.clients.map(row)}</div>
       ${!g.plain && !g.pairs.length && !g.clients.length && html`<p class="muted small">Клиентов нет — в закупке откройте клиента и выберите это карго.</p>`}`)}
