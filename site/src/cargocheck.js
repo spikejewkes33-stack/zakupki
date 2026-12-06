@@ -7,24 +7,35 @@ const NUMBERING = /^\d{1,4}[.)]$/; // «1.», «12)» — номер строк�
 const trim = (t) => t.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '');
 export const trackKey = (t) => normalizeTrack(String(t || ''));
 
+// Часть списка (строка или кусок между запятыми) → [{ track } | { junk }].
+// Все куски по пробелам похожи на трек — каждый отдельный номер («78901234567890 78901234567891»);
+// иначе вся часть без пробелов похожа на трек — один номер с пробелами внутри («yt 7640469574886»);
+// иначе куски по одному, непохожие — в мусор («шапка 78901234567890»). Нумерация «1.», «2)» пропускается.
+function parsePart(part) {
+  const pieces = part.split(/\s+/).filter((p) => p && !NUMBERING.test(p));
+  const keys = pieces.map((p) => trackKey(trim(p)));
+  if (keys.length && keys.every(looksLikeTrack)) return keys.map((track) => ({ track }));
+  // Склеиваются только куски из латиницы и цифр: «вес 2» после замены двойников стало бы «BEC2».
+  const whole = trackKey(trim(pieces.join('')));
+  if (pieces.every((p) => /^[A-Za-z0-9]+$/.test(trim(p))) && looksLikeTrack(whole)) return [{ track: whole }];
+  return pieces.map((p, i) => (looksLikeTrack(keys[i]) ? { track: keys[i] } : { junk: p }));
+}
+
 // Список карго текстом → { tracks: [уникальные номера по порядку], dups: сколько повторов убрано, junk: [не похоже на трек] }.
-// Разделители: переносы, пробелы, табы, запятые, точки с запятой.
+// Сначала режется на строки, по запятым и точкам с запятой, потом каждая часть — parsePart.
 export function parseCargoList(text) {
   const tracks = [];
   const seen = new Set();
   const junk = [];
   let dups = 0;
-  for (const piece of String(text || '').split(/[\s,;]+/)) {
-    if (!piece || NUMBERING.test(piece)) continue;
-    const t = trackKey(trim(piece));
-    if (!looksLikeTrack(t)) {
-      junk.push(piece);
-      continue;
-    }
-    if (seen.has(t)) dups += 1;
-    else {
-      seen.add(t);
-      tracks.push(t);
+  for (const part of String(text || '').split(/[\r\n,;]+/)) {
+    for (const r of parsePart(part)) {
+      if (r.junk) junk.push(r.junk);
+      else if (seen.has(r.track)) dups += 1;
+      else {
+        seen.add(r.track);
+        tracks.push(r.track);
+      }
     }
   }
   return { tracks, dups, junk };
