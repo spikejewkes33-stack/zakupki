@@ -3,7 +3,7 @@
 import { html, useState, useEffect, useRef, Header, Thumb, Sheet, copyText, toast } from '../ui.js';
 import * as S from '../store.js';
 import { itemTitle } from '../model.js';
-import { parseCargoList, myItems, checkCargo, copyLines } from '../cargocheck.js';
+import { parseCargoList, myItems, checkCargo, copyLines, trackKey } from '../cargocheck.js';
 
 let draft = null; // { from, cargoId, purchaseId, text, checked }
 
@@ -67,7 +67,8 @@ export function CargoCheck({ cargoId }) {
   const chosen = d.purchaseId ? purchases.filter((p) => p.id === d.purchaseId) : purchases.filter((p) => !p.archived);
   const all = [...S.state.items.values()];
   const mine = myItems(chosen, all, cargos, d.cargoId);
-  const list = d.checked ? parseCargoList(d.checked) : null;
+  const known = new Set(all.filter((it) => !it.deleted).map((it) => trackKey(it.track)).filter(Boolean));
+  const list = d.checked ? parseCargoList(d.checked, known) : null;
   const r = list && checkCargo(list.tracks, mine, all);
 
   const copy = async (groups) => {
