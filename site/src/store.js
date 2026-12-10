@@ -8,6 +8,7 @@ import { DEFAULT_ROUNDING } from './money.js';
 import { emptyItem, TRACK_STATUS } from './model.js';
 import { ARRIVED, isArrived, receivedFixList, trackIndex, lookupTrack as findTrack, scanOutcome, statusBeforeArrival } from './arrivals.js';
 import { normalizeTrack } from './scan/track.js';
+import { planMove, newPurchaseFields } from './movepurchase.js';
 
 export const APP_ID = 'pdd-zakupki';
 export const BACKUP_VERSION = 1;
@@ -113,7 +114,8 @@ function serial(fn) {
 
 // Изменение одной сущности без записи: новая версия и событие для журнала. null — изменений нет.
 // Вызывать только внутри очереди (serial), со свежими данными.
-function prepare(store, id, makePatch, action) {
+// extraFields — поля сверх обычных, которые тоже попадают в журнал (перенос: purchaseId).
+function prepare(store, id, makePatch, action, extraFields = []) {
   const before = id ? state[store].get(id) : null;
   if (id && !before) throw new Error('Запись не найдена');
   const patch = typeof makePatch === 'function' ? makePatch(before) : makePatch;
@@ -126,7 +128,7 @@ function prepare(store, id, makePatch, action) {
     rev: (before?.rev || 0) + 1,
     deviceId: state.deviceId,
   };
-  const changes = diff(before, after, FIELDS[store]);
+  const changes = diff(before, after, [...FIELDS[store], ...extraFields]);
   if (before && Object.keys(changes).length === 0) return null;
   const event = { id: uuid(), at, deviceId: state.deviceId, entity: ENTITY[store], entityId: after.id, action, changes };
   return { store, after, event };
@@ -202,6 +204,27 @@ export async function startOrdering(pid, cid) {
   return commit('purchases', pid, (p) => ({ clientIds: withClient(p, cid), sessions: startS(p, cid, nowIso(), uuid()) }), 'start-client');
 }
 export const finishOrdering = (pid) => commit('purchases', pid, (p) => ({ sessions: finishS(p, nowIso()) }), 'finish-client');
+
+// Перенос выбранных клиентов со всеми товарами (и удалёнными) и карго в другую открытую закупку
+// или в новую (create: { name, startDate }, курс и округление — как у этой). План — planMove (movepurchase.js).
+// Всё пишется одной транзакцией: переехало всё выбранное или ничего. Возвращает закупку, куда перенесли.
+export function moveClients(fromId, clientIds, { toId = null, create = null } = {}) {
+  return serial(async () => {
+    const from = state.purchases.get(fromId);
+    let to = toId ? state.purchases.get(toId) : null;
+    if (create) to = { id: uuid(), ...newPurchaseFields(from, create) };
+    const plan = planMove(from, to, clientIds, [...state.items.values()]);
+    const changes = [
+      create ? prepare('purchases', null, { ...to, ...plan.toPatch }, 'create') : prepare('purchases', to.id, plan.toPatch, 'move-in'),
+      prepare('purchases', from.id, plan.fromPatch, 'move-out'),
+      ...plan.items.map((x) => prepare('items', x.id, x.patch, 'move-purchase', ['purchaseId'])),
+    ].filter(Boolean);
+    await db.putMany(changes.flatMap(toWrite));
+    changes.forEach(apply);
+    notify();
+    return state.purchases.get(to.id);
+  });
+}
 
 // ——— Опись: решения пользователя ———
 const opisOf = (p) => ({ merges: [], rejected: [], edits: {}, ...(p.opis || {}) });

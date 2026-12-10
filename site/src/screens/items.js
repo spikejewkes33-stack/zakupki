@@ -42,6 +42,7 @@ export function formatChange(field, v) {
   if (field === 'unitFen') return fmtCny(v);
   if (field === 'status') return statusLabel(v);
   if (field === 'clientId') return S.clientName(v);
+  if (field === 'purchaseId') return `«${S.purchaseById(v)?.name || '—'}»`;
   if (field === 'photoId') return 'фото';
   if (field === 'rateMicro') return formatRate(v);
   if (field === 'deleted' || field === 'archived') return v ? 'да' : 'нет';
@@ -49,7 +50,7 @@ export function formatChange(field, v) {
   return String(v);
 }
 
-const ACTIONS = { import: 'Из «Команды» (PDD)', create: 'Создан', update: 'Изменён', move: 'Перенесён другому клиенту', delete: 'Удалён', restore: 'Восстановлен', 'qty-fix': 'Исправлено автоматически: количество было перепутано с ценой', 'scan-hand': 'Приехал: номер введён вручную в сканере', paste: 'Добавлен из вставленного списка' };
+const ACTIONS = { import: 'Из «Команды» (PDD)', create: 'Создан', update: 'Изменён', move: 'Перенесён другому клиенту', delete: 'Удалён', restore: 'Восстановлен', 'qty-fix': 'Исправлено автоматически: количество было перепутано с ценой', 'scan-hand': 'Приехал: номер введён вручную в сканере', paste: 'Добавлен из вставленного списка', 'move-purchase': 'Перенесён в другую закупку' };
 
 export function History({ id }) {
   const ev = S.eventsFor(id);

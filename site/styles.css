@@ -358,3 +358,14 @@ details summary { cursor: pointer; }
 .check-junk p { overflow-wrap: anywhere; }
 .cargo-head { flex-wrap: wrap; }
 .cargo-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* Перенос клиентов: выбор галочками на экране закупки и панель внизу над вкладками */
+.clients-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+.pick-row { cursor: pointer; }
+.pick-row input { width: 22px; height: 22px; flex: none; margin: 0; accent-color: var(--accent); }
+.pick-row.on { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.move-bar { position: fixed; left: 0; right: 0; bottom: calc(58px + env(safe-area-inset-bottom)); z-index: 15; background: var(--card); border-top: 1px solid var(--line); box-shadow: 0 -4px 16px rgba(0,0,0,.08); padding: 10px 16px; display: flex; flex-direction: column; gap: 8px; }
+.move-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.move-actions .btn { flex: 1 1 200px; }
+.move-spacer { height: 150px; }
+.move-target { width: 100%; text-align: left; background: none; border: 0; border-bottom: 1px solid var(--line); font: inherit; cursor: pointer; }

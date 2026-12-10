@@ -2,6 +2,7 @@
 import { html, useState, Header, Stat, Empty, Search, ItemRow, ClientPicker, CopiedSheet, copyText, go, dateRu, timeRu, toast } from '../ui.js';
 import { parcelsText } from '../parcels.js';
 import { ScanEntry } from './scan.js';
+import { MoveBar } from './moveclients.js';
 
 function GlobalSearch() {
   const [q, setQ] = useState('');
@@ -231,8 +232,14 @@ export function PurchaseScreen({ id }) {
   const [pick, setPick] = useState(false);
   const [showOrder, setShowOrder] = useState(false);
   const [copied, setCopied] = useState(null);
+  const [selecting, setSelecting] = useState(false); // режим выбора клиентов для переноса
+  const [sel, setSel] = useState([]);
   if (!p) return html`<${Header} title="Закупка" back="/purchases" /><main><${Empty}>Закупка не найдена</${Empty}></main>`;
   const items = S.itemsOf(p.id);
+  const order = clientsInOrder(p);
+  const picked = sel.filter((cid) => order.includes(cid));
+  const toggle = (cid) => setSel((prev) => (prev.includes(cid) ? prev.filter((x) => x !== cid) : [...prev, cid]));
+  const stopSelect = () => { setSelecting(false); setSel([]); };
   const deleted = S.itemsOf(p.id, { withDeleted: true }).filter((x) => x.deleted);
   const ro = p.archived;
   const filtering = q.trim() || status;
@@ -273,19 +280,29 @@ export function PurchaseScreen({ id }) {
     ${filtering
       ? html`<div class="list">${found.map((it) => html`<${ItemRow} item=${it} showClient=${true} />`)}</div>
         ${!found.length && html`<${Empty}>Ничего не найдено</${Empty}>`}`
-      : html`<h3>Клиенты</h3>
+      : html`<div class="clients-head">
+          <h3>Клиенты</h3>
+          ${!ro && order.length > 0 && (selecting
+            ? html`<div class="cargo-actions">
+                <button class="btn small" onClick=${() => setSel(picked.length === order.length ? [] : order)}>${picked.length === order.length ? 'Снять все' : 'Выбрать всех'}</button>
+                <button class="btn small" onClick=${stopSelect}>Отмена</button></div>`
+            : html`<button class="btn small" onClick=${() => setSelecting(true)}>Выбрать</button>`)}
+        </div>
         <div class="list">
-          ${clientsInOrder(p).map((cid) => {
+          ${order.map((cid) => {
             const its = items.filter((x) => x.clientId === cid);
             const t = totals(its, S.purchaseById);
-            return html`<a class="row" href=${`#/p/${p.id}/c/${cid}`}>
-              <div class="row-main"><div class="row-title">${S.clientName(cid)}</div>
+            const body = html`<div class="row-main"><div class="row-title">${S.clientName(cid)}</div>
                 <div class="row-sub">${t.count} тов. · ждут отправки ${t.waiting} · без трека ${t.noTrack}${S.cargoName(S.cargoOf(p.id, cid)) ? ` · ${S.cargoName(S.cargoOf(p.id, cid))}` : ''}</div></div>
-              <div class="row-side"><div class="row-money">${fmtByn(t.kop)}</div><div class="muted small">${fmtCny(t.fen)}</div></div>
-            </a>`;
+              <div class="row-side"><div class="row-money">${fmtByn(t.kop)}</div><div class="muted small">${fmtCny(t.fen)}</div></div>`;
+            return selecting && !ro
+              ? html`<label class="row pick-row ${picked.includes(cid) ? 'on' : ''}" key=${cid}>
+                  <input type="checkbox" checked=${picked.includes(cid)} onChange=${() => toggle(cid)} aria-label=${`Выбрать ${S.clientName(cid)}`} />${body}</label>`
+              : html`<a class="row" key=${cid} href=${`#/p/${p.id}/c/${cid}`}>${body}</a>`;
           })}
         </div>
-        ${!clientsInOrder(p).length && html`<${Empty}>Клиентов пока нет</${Empty}>`}
+        ${selecting && picked.length > 0 && html`<div class="move-spacer" aria-hidden="true"></div>`}
+        ${!order.length && html`<${Empty}>Клиентов пока нет</${Empty}>`}
         ${!ro && html`<button class="btn block" onClick=${() => setPick(true)}>+ Добавить клиента в закупку</button>`}`}
 
     ${p.sessions?.length > 0 && html`<section class="card">
@@ -305,6 +322,7 @@ export function PurchaseScreen({ id }) {
       await S.archivePurchase(p.id, !ro);
       toast(ro ? 'Закупка снова открыта' : 'Закупка закрыта');
     }}>${ro ? 'Вернуть в открытые' : 'Закрыть закупку'}</button>
+    ${selecting && !ro && picked.length > 0 && html`<${MoveBar} p=${p} selected=${picked} onDone=${stopSelect} />`}
     ${copied && html`<${CopiedSheet} r=${copied} title="Список закупки" hint=${`Только закупка «${p.name}». Вставьте в мессенджер или в «Посылки».`} onClose=${() => setCopied(null)} />`}
     ${pick && html`<${ClientPicker} title="Добавить клиента" excludeIds=${p.clientIds} onClose=${() => setPick(false)}
       onPick=${async (c) => { setPick(false); await S.addClientToPurchase(p.id, c.id); }} />`}
