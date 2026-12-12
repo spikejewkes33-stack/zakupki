@@ -17,13 +17,16 @@ const CARRIER = /((?:[一-龥]{2,8}?(?:快递|速递|快运|物流|速运|邮政
 
 export function parseTaobao(lines, app = 'taobao') {
   const r = parseAny(lines);
-  return { ...r, app, doubts: r.kind === 'unknown' ? [`снимок ${app === '1688' ? '1688' : 'Taobao/1688'}: ${r.doubts[0]}`] : r.doubts };
+  // Приложение узнаётся по словам на экране; у Pinduoduo «天猫» или «1688» бывают в ленте рекомендаций,
+  // и снимок PDD без номера заказа попадает сюда. Поэтому в причине — что не найдено, а приложение — оговоркой.
+  const name = app === '1688' ? '1688' : 'Taobao или 1688';
+  return { ...r, app, doubts: r.kind === 'unknown' ? [`${r.doubts[0]} (экран похож на ${name}; если снимали Pinduoduo — на снимке не было номера заказа)`] : r.doubts };
 }
 function parseAny(lines) {
   if (lines.some((l) => /总实付/.test(l))) return parseOrderList(lines);
   if (lines.some((l) => /实付价|商品总价|价格明细/.test(l))) return parseOrder(lines);
   if (lines.some((l) => CARRIER.test(l))) return parseLogistics(lines);
-  return { kind: 'unknown', doubts: ['не экран заказа, не список заказов и не экран логистики'] };
+  return { kind: 'unknown', doubts: ['на снимке нет ни заказа, ни списка заказов, ни трека'] };
 }
 
 function parseOrder(lines) {

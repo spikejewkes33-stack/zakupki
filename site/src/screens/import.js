@@ -1,5 +1,5 @@
 // «Забрать» из «Команды»: выбрать файл PDD.txt (или вставить текст) → сводка → поправить → применить.
-import { html, useState, Header, Empty, ClientPicker, Sheet, go, timeRu, toast } from '../ui.js';
+import { html, useState, Header, ClientPicker, Sheet, go, timeRu, toast } from '../ui.js';
 import * as S from '../store.js';
 import { splitBlocks, buildPlan, diagnoseText, asSingleBlock } from '../pddimport.js';
 import { centsToInput, parseCents, fmtCny, fmtByn, itemMoney } from '../money.js';
@@ -29,6 +29,7 @@ function makePlan(text) {
     importedIds: new Set(S.state.importInfo.blockIds),
     pending: S.state.importInfo.pending,
     translations: S.state.importInfo.translations,
+    lastImportAt: S.state.importInfo.lastImportAt,
   });
   return { blocks: blocks.length, ...plan };
 }
@@ -181,6 +182,14 @@ export function ImportScreen() {
   const nothing = !active.length && !plan.tracks.length && !plan.updates.length && !plan.pending.length && !(plan.pendingResolved || []).length;
   const onlySeen = !active.length && !realTracks.length && !plan.updates.some((u) => Object.keys(u.patch).length || u.photoBlob) && !plan.pending.length;
 
+  // Снимок заказа, карточка которого уже есть, и на снимке для неё ничего нового (фото искали — не нашли или оно уже есть).
+  const hasNews = (u) => Object.keys(u.patch).length || u.photoBlob;
+  const already = plan.updates.filter((u) => !hasNews(u) && (!u.image || u.photoTried));
+  const freshUnknown = plan.unknown.filter((u) => u.fresh);
+  const oldUnknown = plan.unknown.filter((u) => !u.fresh);
+  const unknownCard = (u) => html`<div class="card small"><div class="muted">${u.time ? timeRu(u.time) : 'время нажатия неизвестно'} · ${u.doubts.join('; ')}</div>
+    <pre class="raw">${u.preview.join('\n')}</pre></div>`;
+
   const noName = active.filter((n) => !String(n.name || '').trim() || hasCjk(n.name)).length;
   const apply = async () => {
     if (noName) return toast(`Впишите русское название у ${noName} товаров — без него товар не попадёт в опись`);
@@ -199,12 +208,20 @@ export function ImportScreen() {
   return html`<${Header} title="Забрать из PDD" back=${true} />
   <main>
     <section class="card">
+      <div class="eyebrow">Что в файле</div>
+      <div>Снимков в файле: <b>${plan.total}</b>${plan.lastTime ? html` · последний: <b>${timeRu(plan.lastTime)}</b>` : ''}</div>
+      ${plan.fresh > 0 ? html`<div>Новых с прошлого раза: <b>${plan.fresh}</b></div>`
+        : html`<div class="card warn"><b>Новых снимков в файле нет.</b> ${plan.lastTime ? `Последний снимок сделан ${timeRu(plan.lastTime)}. ` : ''}Если вы только что нажимали Кнопку действия — «Команда» не дописала снимок в файл.
+          Что сделать: откройте заказ, нажмите Кнопку действия и дождитесь вибрации. Потом вернитесь сюда, нажмите «Отмена» и выберите файл PDD.txt заново.
+          <a class="btn block" href="#/help">Как настроить «Команду»</a></div>`}
       <div class="eyebrow">Что сделаю</div>
       <div>Новых товаров: <b>${active.length}</b>${noClient ? html` · <span class="warn-text">без клиента: ${noClient}</span>` : ''}</div>
       <div>Треков привяжу: <b>${tracks}</b></div>
       ${plan.updates.some((u) => Object.keys(u.patch).length || u.photoBlob) && html`<div>Дополню ваши карточки: <b>${plan.updates.filter((u) => Object.keys(u.patch).length || u.photoBlob).length}</b></div>`}
       ${plan.pending.length > 0 && html`<div>Треков без карточки (подождут): <b>${plan.pending.length}</b></div>`}
-      ${plan.unknown.length > 0 && html`<div class="warn-text">Не понял снимков: <b>${plan.unknown.length}</b></div>`}
+      ${already.length > 0 && html`<div>Уже есть в приложении: <b>${already.length}</b></div>`}
+      ${freshUnknown.length > 0 && html`<div class="warn-text">Не понял снимков: <b>${freshUnknown.length}</b></div>`}
+      ${oldUnknown.length > 0 && html`<div class="muted">Не понял ещё в прошлые разы: ${oldUnknown.length}</div>`}
       ${plan.skipped > 0 && html`<div class="muted">Уже забирали раньше: ${plan.skipped}</div>`}
       ${noClient > 0 && html`<button class="btn block" onClick=${() => setBulk(true)}>Назначить клиента всем без клиента</button>`}
       <button class="btn primary block" disabled=${busy || noClient > 0 || noName > 0 || nothing} onClick=${apply}>${noClient ? 'Сначала выберите клиентов' : noName ? `Впишите названия (${noName})` : nothing ? 'Нечего добавлять' : onlySeen ? 'Отметить как забранное' : 'Записать'}</button>
@@ -239,12 +256,22 @@ export function ImportScreen() {
       <div class="list">${plan.pending.map((t) => html`<div class="row"><div class="row-main"><div class="row-title mono">${t.track}</div>
         <div class="row-sub">заказ ${t.orderNo || '—'} · ${t.carrier}. Привяжется, когда появится снимок экрана этого заказа.</div></div></div>`)}</div>`}
 
-    ${plan.unknown.length > 0 && html`<h3>Не понял</h3>
-      ${plan.unknown.map((u) => html`<div class="card small"><div class="muted">${u.time ? timeRu(u.time) : ''} · ${u.doubts.join('; ')}</div>
-        <pre class="raw">${u.preview.join('\n')}</pre></div>`)}
-      <p class="muted small">Эти снимки не записываются. Можно переснять экран заказа или логистики.</p>`}
+    ${already.length > 0 && html`<h3>Уже есть в приложении</h3>
+      <div class="list">${already.map((u) => {
+        const it = S.state.items.get(u.itemId);
+        const p = S.purchaseById(it.purchaseId);
+        const other = it.purchaseId !== S.activePurchase()?.id;
+        return html`<div class="row"><div class="row-main"><div class="row-title">${itemTitle(it)}</div>
+          <div class="row-sub">${u.time ? `снимок ${timeRu(u.time)} · ` : ''}заказ ${it.pddOrderNo} · ${S.clientName(it.clientId)}</div>
+          <div class=${`small ${other ? 'warn-text' : 'muted'}`}>Этот заказ уже записан${p ? `${other ? ' в другой закупке' : ' в закупке'} «${p.name}»` : ''}. Второй раз не добавляю: на снимке для карточки нет ничего нового.</div></div></div>`;
+      })}</div>`}
 
-    ${!plan.newItems.length && !plan.tracks.length && !plan.unknown.length && !plan.pending.length && html`<${Empty}>Новых снимков в файле нет — всё уже забрано.</${Empty}>`}
+    ${freshUnknown.length > 0 && html`<h3>Не понял</h3>
+      ${freshUnknown.map(unknownCard)}
+      <p class="muted small">Эти снимки не записываются. Можно переснять экран заказа или логистики.</p>`}
+    ${oldUnknown.length > 0 && html`<details class="muted small"><summary>Не понял ещё в прошлые разы (${oldUnknown.length})</summary>
+      ${oldUnknown.map(unknownCard)}
+      <p class="muted small">Эти снимки уже показывались раньше и не записываются.</p></details>`}
     ${bulk && html`<${ClientPicker} title="Клиент для всех без клиента" onClose=${() => setBulk(false)} onPick=${(c) => {
       setBulk(false);
       const pid = S.activePurchase()?.id;

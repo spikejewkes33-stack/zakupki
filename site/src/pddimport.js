@@ -294,9 +294,16 @@ export function classifyAny(lines) {
 const norm = (s) => String(s || '').replace(/\s+/g, '').toUpperCase();
 
 // План: что добавить, что обновить, что не понято. Чистая функция — проверяется тестами.
-// ctx: { items, purchases (Map), activePurchaseId, importedIds (Set), pending (массив треков без карточки), translations }
+// ctx: { items, purchases (Map), activePurchaseId, importedIds (Set), pending (массив треков без карточки), translations,
+//        lastImportAt — когда забирали в прошлый раз }
+// В плане, кроме дел: total — сколько снимков в файле, lastTime — когда сделан последний,
+// fresh — сколько снимков появилось с прошлого раза (ещё не забраны и сделаны позже прошлого «Забрать»).
 export function buildPlan(blocks, ctx) {
-  const plan = { newItems: [], updates: [], tracks: [], pending: [], unknown: [], skipped: 0 };
+  const ms = (t) => (t ? Date.parse(t) : 0) || 0;
+  const since = ms(ctx.lastImportAt);
+  const isFresh = (b) => !b.time || !since || ms(b.time) > since;
+  const plan = { newItems: [], updates: [], tracks: [], pending: [], unknown: [], skipped: 0,
+    total: blocks.length, lastTime: blocks.reduce((best, b) => (ms(b.time) > ms(best) ? b.time : best), ''), fresh: 0 };
   const live = ctx.items.filter((x) => !x.deleted);
   const byOrder = (no) => live.find((x) => no && norm(x.pddOrderNo) === norm(no));
   const byTrack = (tr) => live.filter((x) => tr && norm(x.track) === norm(tr));
@@ -326,6 +333,7 @@ export function buildPlan(blocks, ctx) {
       continue;
     }
     seenBlocks.add(b.id);
+    if (isFresh(b)) plan.fresh += 1;
     const r = classifyAny(b.lines);
     // Список заказов: каждый товар — как отдельный заказ без номера (ключ карточки — блок + номер товара).
     if (r.kind === 'orderList') r.items.forEach((x, k) => parsed.push({ block: b, key: `${b.id}:${k}`, r: { kind: 'order', fromList: true, orderNo: '', track: '', carrier: '', status: 1, ...x } }));
@@ -336,7 +344,7 @@ export function buildPlan(blocks, ctx) {
   for (const { block, key, r } of parsed) {
     if (r.kind !== 'order') continue;
     if (!r.orderNo && !r.nameCn) {
-      plan.unknown.push({ blockId: block.id, time: block.time, preview: block.lines.slice(0, 6), doubts: r.doubts });
+      plan.unknown.push({ blockId: block.id, time: block.time, fresh: isFresh(block), preview: block.lines.slice(0, 6), doubts: r.doubts });
       continue;
     }
     const remembered = ctx.translations?.[r.nameCn] || '';
@@ -365,7 +373,7 @@ export function buildPlan(blocks, ctx) {
       if (r.track && !exist.carrier && r.carrier) patch.carrier = r.carrier;
       if (r.track && (exist.status || 1) < r.status) patch.status = r.status;
       const wantPhoto = !exist.photoId && !!block.image;
-      plan.updates.push({ blockId: block.id, itemId: exist.id, patch, image: wantPhoto ? block.image : '', ...app, what: Object.keys(patch).length || wantPhoto ? 'дополню карточку' : 'уже есть' });
+      plan.updates.push({ blockId: block.id, time: block.time, itemId: exist.id, patch, image: wantPhoto ? block.image : '', ...app, what: Object.keys(patch).length || wantPhoto ? 'дополню карточку' : 'уже есть' });
       continue;
     }
     // Без номера заказа дубль узнаём по тому же названию и сумме с разницей во времени до 2 минут (двойное нажатие).
@@ -450,12 +458,12 @@ export function buildPlan(blocks, ctx) {
   };
   for (const { block, r } of parsed) {
     if (r.kind === 'unknown') {
-      plan.unknown.push({ blockId: block.id, time: block.time, preview: block.lines.slice(0, 6), doubts: r.doubts });
+      plan.unknown.push({ blockId: block.id, time: block.time, fresh: isFresh(block), preview: block.lines.slice(0, 6), doubts: r.doubts });
       continue;
     }
     if (r.kind !== 'logistics') continue;
     if (!r.track) {
-      plan.unknown.push({ blockId: block.id, time: block.time, preview: block.lines.slice(0, 6), doubts: ['экран логистики без трека'] });
+      plan.unknown.push({ blockId: block.id, time: block.time, fresh: isFresh(block), preview: block.lines.slice(0, 6), doubts: ['экран логистики без трека'] });
       continue;
     }
     const t = { blockId: block.id, time: block.time, orderNo: r.orderNo, track: r.track, carrier: r.carrier, status: r.status, statusWord: r.statusWord, ...(r.goods?.length ? { goods: r.goods } : {}) };
@@ -468,6 +476,8 @@ export function buildPlan(blocks, ctx) {
     const via = attach(t);
     if (via) plan.pendingResolved.push({ ...t, via });
   }
+  // Свежие непонятые снимки — сверху, старые (их уже показывали в прошлый раз) — ниже.
+  plan.unknown.sort((a, b) => b.fresh - a.fresh || ms(b.time) - ms(a.time));
   return plan;
 }
 
