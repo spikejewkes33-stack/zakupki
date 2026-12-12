@@ -358,7 +358,7 @@ export async function applyImport(plan) {
     await saveItem({
       ...emptyItem(n.purchaseId, n.clientId), photoId,
       name: n.name || '', nameCn: n.nameCn, variant: n.variant, qty: n.qty, paidFen: n.paidFen, unitFen: null,
-      pddOrderNo: n.pddOrderNo, track: n.track, carrier: n.carrier, status: n.status, orderDate: day,
+      pddOrderNo: n.pddOrderNo, track: n.track, carrier: n.carrier, status: n.status, orderDate: n.orderDate || day,
       note: '', importBlockId: n.blockId,
     });
     created += 1;

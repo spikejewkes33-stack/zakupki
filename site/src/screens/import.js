@@ -12,7 +12,7 @@ async function addPhotos(plan) {
   const one = async (x) => {
     if (!x.image) return x;
     for (const img of [x.image, ...(x.moreImages || []).filter((m) => m !== x.image)]) {
-      const blob = await cropThumbFromBase64(img).catch(() => null);
+      const blob = await cropThumbFromBase64(img, x.app).catch(() => null);
       if (blob) return { ...x, image: img, photoBlob: blob, photoUrl: URL.createObjectURL(blob), photoTried: true };
     }
     return { ...x, photoTried: true };
@@ -65,7 +65,7 @@ function NewItemCard({ n, update, multiPurchase }) {
         : html`<div class="import-photo none">нет снимка</div>`}
       <label class="small grow">Название
         <input value=${n.name} onInput=${(e) => update({ name: e.target.value, nameAuto: false })} placeholder="впишите по-русски" />
-        ${n.nameAuto && html`<span class="hint">${n.nameFrom === 'mt' ? 'взято из машинного перевода — проверьте и сократите' : 'переведено по словарю — проверьте'}</span>`}
+        ${n.nameAuto && html`<span class="hint">${n.nameFrom === 'mt' ? 'взято из машинного перевода — проверьте и сократите' : n.nameFrom === 'snap' ? 'бренд и модель со снимка — проверьте' : 'переведено по словарю — проверьте'}</span>`}
         ${!n.name && html`<span class="hint warn-text">не знаю такой товар — впишите один раз, запомню</span>`}
         ${hasCjk(n.name) && html`<span class="hint warn-text">по-русски, без иероглифов — название идёт в опись</span>`}</label>
     </div>

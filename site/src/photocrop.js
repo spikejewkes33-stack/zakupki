@@ -10,8 +10,8 @@
 //     Тогда вырезаем квадрат обычного размера вокруг найденного.
 // Лента рекомендаций (картинки от самого края экрана) отсекается: у её строк край экрана не однотонный.
 
-// data — RGBA (Uint8ClampedArray), w×h. Возвращает { x, y, w, h } или null.
-export function findThumbBox(data, w, h) {
+// Фон каждой строки (по левому краю экрана) и «чернила» относительно него.
+function inkMap(data, w, h) {
   const m1 = Math.max(2, Math.round(w * 0.018));
   const bg = new Array(h).fill(null);
   for (let y = 0; y < h; y++) {
@@ -37,7 +37,62 @@ export function findThumbBox(data, w, h) {
     for (let x = a; x < b; x++) n += ink(x, y);
     return n / Math.max(1, b - a);
   };
+  return { bg, ink, frac };
+}
+
+// data — RGBA (Uint8ClampedArray), w×h. Возвращает { x, y, w, h } или null.
+export function findThumbBox(data, w, h) {
+  const { bg, ink, frac } = inkMap(data, w, h);
   return denseThumb(w, h, bg, ink, frac) || sparseThumb(w, h, bg, ink, frac);
+}
+
+// Фото товара на экране заказа Poizon (得物): квадрат с еле заметной рамкой слева от бренда и названия,
+// примерно от 4,6% до 20,4% ширины экрана. Товар снят на белом и занимает малую часть квадрата,
+// поэтому поиск PDD его не видит (там товар крупнее). Замерено по двум снимкам пользователя 12.12.2026.
+// Примета строки товара: слева в колонке фото что-то нарисовано, в зазоре перед текстом пусто,
+// а сразу за зазором — не меньше двух строк текста (бренд, название, вариант). У подписей таблицы
+// («实付款», «收货信息») текста сразу за зазором нет, у остальных строк экрана текст заходит в зазор.
+export function findPoizonThumbBox(data, w, h) {
+  const { bg, frac } = inkMap(data, w, h);
+  const X0 = Math.round(w * 0.046);
+  const X1 = Math.round(w * 0.204);
+  const side = X1 - X0;
+  const G0 = Math.round(w * 0.212);
+  const G1 = Math.round(w * 0.234);
+  const T0 = Math.round(w * 0.24);
+  const T1 = Math.round(w * 0.33);
+  const drawn = (y) => !!bg[y] && frac(y, X0 + 3, X1 - 3) > 0.03 && frac(y, G0, G1) < 0.05;
+  const text = (y) => !!bg[y] && frac(y, T0, T1) > 0.03;
+  for (let y = Math.round(h * 0.06); y < h; y++) {
+    if (!drawn(y)) continue;
+    let end = y;
+    // товар из двух кусков (пара носков) — разрыв до 2% ширины
+    for (let k = y + 1; k < h && k - end <= w * 0.02; k++) if (drawn(k)) end = k;
+    const top = y;
+    y = end;
+    const height = end - top + 1;
+    if (height < w * 0.03 || height > side * 1.1) continue;
+    // окно размером с квадрат вокруг нарисованного: строки текста справа и сколько в них отдельных полос
+    const mid = Math.round((top + end) / 2);
+    const from = Math.max(0, mid - Math.round(side * 0.6));
+    const to = Math.min(h - 1, mid + Math.round(side * 0.6));
+    let rows = 0;
+    let bands = 0;
+    let first = -1;
+    for (let k = from; k <= to; k++) {
+      if (!text(k)) continue;
+      rows += 1;
+      if (first < 0) first = k;
+      if (k === from || !text(k - 1)) bands += 1;
+    }
+    if (rows < side * 0.25 || bands < 2) continue;
+    // верх квадрата — чуть выше первой строки текста (бренд стоит у верхнего края фото);
+    // нарисованное должно остаться внутри
+    const inner = side - 4;
+    const y0 = Math.max(0, Math.min(first - Math.round(w * 0.006), top, h - inner));
+    return { x: X0 + 2, y: Math.max(y0, end - inner + 1), w: inner, h: inner };
+  }
+  return null;
 }
 
 function denseThumb(w, h, bg, ink, frac) {
@@ -200,10 +255,12 @@ function cropBox(c, box) {
 }
 
 // В браузере: снимок (Base64 JPEG/PNG) → вырезанное фото товара (JPEG Blob) или null.
-export async function cropThumbFromBase64(b64) {
+// app — из какого приложения снимок ('poizon' — свой поиск фото, остальные — как у PDD).
+export async function cropThumbFromBase64(b64, app = '') {
   const c = await snapshotCanvas(b64);
   if (!c) return null;
-  const box = findThumbBox(c.getContext('2d').getImageData(0, 0, c.width, c.height).data, c.width, c.height);
+  const find = app === 'poizon' ? findPoizonThumbBox : findThumbBox;
+  const box = find(c.getContext('2d').getImageData(0, 0, c.width, c.height).data, c.width, c.height);
   return box ? cropBox(c, box) : null;
 }
 

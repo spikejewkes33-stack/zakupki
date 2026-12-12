@@ -340,10 +340,14 @@ export function buildPlan(blocks, ctx) {
       continue;
     }
     const remembered = ctx.translations?.[r.nameCn] || '';
-    const fromDict = remembered ? '' : ruName(r.nameCn, r.variant);
+    // Разборщик площадки сам дал название без иероглифов (Poizon: бренд и модель латиницей) — словарь не нужен.
+    const fromSnap = remembered ? '' : r.nameRu || '';
+    const fromDict = remembered || fromSnap ? '' : ruName(r.nameCn, r.variant);
     // Название уже по-русски от самого приложения (машинный перевод) — переводить нечего, пусть впишут.
-    const fromMt = remembered || fromDict || r.machineRu ? '' : nameFromTranslation(block.ru, block.lines.length, r.titleIdx);
-    const ru = remembered || fromDict || fromMt;
+    const fromMt = remembered || fromSnap || fromDict || r.machineRu ? '' : nameFromTranslation(block.ru, block.lines.length, r.titleIdx);
+    const ru = remembered || fromSnap || fromDict || fromMt;
+    // Площадка нужна поиску фото: у Poizon фото товара на снимке выглядит иначе, чем у PDD.
+    const app = r.app && r.app !== 'pdd' ? { app: r.app } : {};
     // Товар со списка заказов (без номера), похожий на уже забранный (тот же товар, вариант и количество):
     // скорее всего, тот же список сняли ещё раз. Показываем без галочки — вдруг это второй такой же заказ.
     // Внутри одного снимка одинаковые карточки — разные заказы, их не трогаем.
@@ -361,7 +365,7 @@ export function buildPlan(blocks, ctx) {
       if (r.track && !exist.carrier && r.carrier) patch.carrier = r.carrier;
       if (r.track && (exist.status || 1) < r.status) patch.status = r.status;
       const wantPhoto = !exist.photoId && !!block.image;
-      plan.updates.push({ blockId: block.id, itemId: exist.id, patch, image: wantPhoto ? block.image : '', what: Object.keys(patch).length || wantPhoto ? 'дополню карточку' : 'уже есть' });
+      plan.updates.push({ blockId: block.id, itemId: exist.id, patch, image: wantPhoto ? block.image : '', ...app, what: Object.keys(patch).length || wantPhoto ? 'дополню карточку' : 'уже есть' });
       continue;
     }
     // Без номера заказа дубль узнаём по тому же названию и сумме с разницей во времени до 2 минут (двойное нажатие).
@@ -379,9 +383,10 @@ export function buildPlan(blocks, ctx) {
     const w = whereAndWho(block.time);
     plan.newItems.push({
       key, blockId: block.id, time: block.time, purchaseId: w.purchaseId, clientId: w.clientId, clientBy: w.by,
-      nameCn: r.nameCn, name: ru, nameAuto: !remembered && !!ru, nameFrom: remembered ? 'memory' : fromDict ? 'dict' : fromMt ? 'mt' : '', variant: r.variant, shop: r.shop,
+      nameCn: r.nameCn, name: ru, nameAuto: !remembered && !!ru, nameFrom: remembered ? 'memory' : fromSnap ? 'snap' : fromDict ? 'dict' : fromMt ? 'mt' : '', variant: r.variant, shop: r.shop,
       qty: r.qty, paidFen: r.paidFen, pddOrderNo: r.orderNo, doubts: w.doubt ? [...r.doubts, w.doubt] : r.doubts,
       track: r.track || '', carrier: r.carrier || '', status: r.status || 1, image: block.image || '',
+      ...app, ...(r.orderDate ? { orderDate: r.orderDate } : {}),
       ...(seenGoods ? { skip: true } : {}),
     });
     if (seenGoods) plan.newItems[plan.newItems.length - 1].doubts = ['похоже, этот товар уже забирали со списка заказов — не добавляю; поставьте галочку «Добавить», если это другой заказ', ...plan.newItems[plan.newItems.length - 1].doubts];
