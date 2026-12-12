@@ -385,6 +385,9 @@ export function buildPlan(blocks, ctx) {
       // второй снимок того же заказа — запасной для фото (если на первом фото не нашлось)
       if (block.image) dup.moreImages = [...(dup.moreImages || []), block.image];
       if (!dup.image && block.image) dup.image = block.image;
+      // на повторном снимке того же заказа может быть то, чего не было на первом (трек появился, таблица раскрыта)
+      if (!dup.track && r.track) Object.assign(dup, { track: r.track, carrier: r.carrier || '', status: Math.max(dup.status, r.status || 1) });
+      if (!dup.orderDate && r.orderDate) dup.orderDate = r.orderDate;
       plan.skipped += 1;
       continue;
     }

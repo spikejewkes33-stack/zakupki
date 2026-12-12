@@ -1,6 +1,9 @@
-// Экран заказа Poizon (得物) «交易成功», вид на 12.12.2026. Текст — модель по скриншотам пользователя,
-// все номера, адреса и имена выдуманы. Три порядка чтения распознаванием:
-// A — подпись и значение отдельными строками по очереди; B — в одной строке; C — по столбцам.
+// Экран заказа Poizon (得物) «交易成功».
+// Первая часть — настоящие тексты «Команды» iPhone из файла пользователя от 12.12.2026 (tests/fixtures/poizon-iphone-*.txt):
+// порядок строк, склейки и мусор сохранены, имена, адреса, телефоны и все номера заменены выдуманными той же формы.
+// Вторая часть — тот же экран, собранный в тесте, чтобы проверить случаи, которых в настоящем файле нет
+// (нет строки «快递单号», она пустая, другие названия). Три порядка чтения:
+// A — подпись и значение отдельными строками по очереди; B — в одной строке; C — по столбцам (так читает iPhone).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -17,7 +20,8 @@ const BASE = {
 function screen(over = {}, layout = 'A', { priceGlued = true } = {}) {
   const s = { ...BASE, ...over };
   const head = ['18:11', '得物App', 'LTE', '4', s.done ? '交易成功' : '待收货', '卡片', '商品由第三方商家某**提供', '平台会监督商家并全程为你服务'];
-  const goods = [s.brand, ...(priceGlued ? [`${s.title} ${s.price}`] : [s.title, s.price]), s.variant].filter(Boolean);
+  // цена приклеена к названию или стоит отдельной строкой после варианта — так её читает iPhone
+  const goods = (priceGlued ? [s.brand, `${s.title} ${s.price}`, s.variant] : [s.brand, s.title, s.variant, s.price]).filter(Boolean);
   const tip = ['专属小贴士', '工艺解读·正品保障', '嘿，运动健将！请收下这份专为你的突破定制的《疾速跑鞋', '宝典》吧！', '卖了换钱', '我要售后'];
   const rows = [
     ['实付款', `已享包邮 ${s.paid}`],
@@ -35,13 +39,78 @@ function screen(over = {}, layout = 'A', { priceGlued = true } = {}) {
 }
 const LAYOUTS = ['A', 'B', 'C'];
 const each = (fn) => { for (const layout of LAYOUTS) for (const priceGlued of [true, false]) fn(layout, { priceGlued }, `порядок ${layout}${priceGlued ? '' : ', цена отдельной строкой'}`); };
-const fixture = () => readFileSync(new URL('./fixtures/poizon-zakaz-12-12.txt', import.meta.url), 'utf8').split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+const real = (name) => readFileSync(new URL(`./fixtures/poizon-iphone-${name}.txt`, import.meta.url), 'utf8').split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
 const empty = (purchases = new Map(), activePurchaseId = null) => ({ items: [], purchases, activePurchaseId, importedIds: new Set(), pending: [] });
 
-test('Poizon 12.12: образец совпадает с порядком A и узнаётся как Poizon', () => {
-  assert.deepEqual(fixture(), screen());
-  assert.equal(detectShop(fixture()), 'poizon');
+// ——— Настоящие тексты iPhone ———
+const NIKE = { nameCn: 'Nike ZOOM VOMERO ROAM 经典舒适 迈柔透气 休', nameRu: 'Nike ZOOM VOMERO ROAM', variant: '青灰色 44', qty: 1, priceFen: 61200, paidFen: 61200,
+  orderNo: '110000000000000011', track: 'SF1000000000011', carrier: '顺丰速运 (SF)', orderDate: '2026-11-10', status: 6 };
+const JORDAN = { nameCn: 'Jordan TRUNNER FLOW 舒适休闲轻盈缓震贴合 织物合', nameRu: 'Jordan TRUNNER FLOW', qty: 1, priceFen: 33200, paidFen: 30100, orderNo: '110000000000000022' };
+const REAL = {
+  // таблица столбцами, трек и номер заказа склеены «SF…复制1102…复制», мусор «¥21x0» у «实付款», «〉» после бренда, «…» как «.»
+  'stolbcy-skleyka': NIKE,
+  // подпись и значение по очереди
+  'po-ocheredi': NIKE,
+  // советы «专属小贴士» прочитаны вразброс, цена «Y612», мусор «·21 ·0», «收货信息» и адрес в одной строке
+  'sovety-vrazbros': NIKE,
+  // снимок с окном «поделиться» поверх: экран прочитан дважды, второй раз с ошибками («青效色»)
+  dvoynoy: { ...NIKE, variant: '青效色 44' },
+  // таблица столбцами вместе с «实付款», трек из одних цифр отдельной строкой, логотип прочитан как «^»
+  'stolbcy-cifry': { ...JORDAN, variant: '黑/大学红/帕洛米诺/幻影灰白/煤灰46', track: '70000000000022', carrier: '', orderDate: '2026-11-25', status: 6 },
+  // таблица свёрнута («订单编号 全部信息»): строки «快递单号» нет — трека нет; логотип прочитан как «A»
+  svernuto: { ...JORDAN, variant: '黑/大学红/帕洛米诺/幻影灰白/煤灰 46', track: '', carrier: '', orderDate: '', status: 1 },
+  // вид экрана от 18.11: сверху карточка доставки с треком и картой, столбцы, код продавца «PBDR…»
+  '18-11-stolbcy': { ...NIKE, status: 6 },
+  // вид от 18.11, подпись и значение по очереди, внизу лента «你可能还喜欢这些»
+  '18-11-lenta': { ...NIKE, variant: '青灰色44' },
+};
+for (const [name, want] of Object.entries(REAL)) {
+  test(`Poizon, настоящий текст iPhone (${name}): название, вариант, оплачено, дата, номер заказа, трек`, () => {
+    const lines = real(name);
+    assert.equal(detectShop(lines), 'poizon');
+    const r = classifyAny(lines);
+    assert.equal(r.kind, 'order');
+    assert.equal(r.app, 'poizon');
+    for (const [k, v] of Object.entries(want)) assert.equal(r[k], v, k);
+    assert.deepEqual(r.doubts, []);
+  });
+}
+
+test('Poizon, настоящие тексты: много снимков двух заказов — две карточки, трек берётся с того снимка, где он виден', () => {
+  // сначала свёрнутый снимок Jordan (без трека), потом раскрытый; Nike снят четыре раза
+  const order = ['stolbcy-skleyka', 'svernuto', 'stolbcy-cifry', 'po-ocheredi', 'dvoynoy', 'sovety-vrazbros'];
+  const file = order.map((n, i) => `${BLOCK_MARK}\n2026-12-12T18:${String(10 + i)}:00+03:00\n${real(n).join('\n')}\n`).join('');
+  const p = { id: 'p1', name: 'Тест', sessions: [], clientIds: [] };
+  const plan = buildPlan(splitBlocks(file), empty(new Map([['p1', p]]), 'p1'));
+  assert.equal(plan.newItems.length, 2);
+  assert.equal(plan.skipped, 4);
+  assert.equal(plan.unknown.length, 0);
+  const [nike, jordan] = plan.newItems;
+  assert.equal(nike.name, 'Nike ZOOM VOMERO ROAM');
+  assert.equal(nike.pddOrderNo, '110000000000000011');
+  assert.equal(nike.track, 'SF1000000000011');
+  assert.equal(nike.paidFen, 61200);
+  assert.equal(nike.orderDate, '2026-11-10');
+  assert.equal(jordan.name, 'Jordan TRUNNER FLOW');
+  assert.equal(jordan.pddOrderNo, '110000000000000022');
+  assert.equal(jordan.track, '70000000000022'); // с раскрытого снимка
+  assert.equal(jordan.status, 6);
+  assert.equal(jordan.paidFen, 30100);
+  assert.equal(jordan.orderDate, '2026-11-25');
 });
+
+test('Poizon, настоящий текст: карточка заказа уже есть без трека — новый снимок дополняет её треком, второй товар не создаётся', () => {
+  const exist = { id: 'i1', purchaseId: 'p1', clientId: 'c1', name: 'Кроссовки', nameCn: '青灰色 44', variant: '', paidFen: 61200, pddOrderNo: '110000000000000011', photoId: 'ph', status: 1, track: '' };
+  const file = `${BLOCK_MARK}\n2026-12-12T18:10:00+03:00\n${real('stolbcy-skleyka').join('\n')}\n`;
+  const plan = buildPlan(splitBlocks(file), { ...empty(), items: [exist] });
+  assert.equal(plan.newItems.length, 0);
+  assert.equal(plan.updates.length, 1);
+  assert.equal(plan.updates[0].patch.track, 'SF1000000000011');
+  assert.equal(plan.updates[0].patch.variant, '青灰色 44');
+  assert.equal(plan.updates[0].patch.status, 6);
+});
+
+// ——— Тот же экран, собранный в тесте ———
 
 test('Poizon 12.12: трек с буквами, название, вариант, цена, сумма, номер и дата заказа — при любом порядке чтения', () => {
   each((layout, opt, note) => {
@@ -149,6 +218,20 @@ test('Poizon 12.12: «¥» прочитан как «Y» или «×» — эт�
   }
 });
 
+test('Poizon, «…» и цена в названии: «休.», «休….», «织物合…¥332», «休… Y612»', () => {
+  for (const [title, price] of [['ZOOM VOMERO ROAM 经典舒适 迈柔透气 休.', '¥612'], ['ZOOM VOMERO ROAM 经典舒适 迈柔透气 休….', 'Y612'], ['ZOOM VOMERO ROAM 经典舒适 迈柔透气 休…', '·612']]) {
+    const r = classifyAny(screen({ title, price }, 'C', { priceGlued: false }));
+    assert.equal(r.nameCn, 'Nike ZOOM VOMERO ROAM 经典舒适 迈柔透气 休', title);
+    assert.equal(r.priceFen, 61200, price);
+    assert.equal(r.variant, '青灰色 44', title);
+  }
+});
+
+test('Poizon, бренд: мусор от логотипа и стрелка рядом не попадают в название', () => {
+  for (const brand of ['— Nike', '^ Nike', 'A Nike', '~ Nike ›', '• Nike >']) assert.equal(classifyAny(screen({ brand }, 'C')).nameCn, 'Nike ZOOM VOMERO ROAM 经典舒适 迈柔透气 休', brand);
+  assert.equal(classifyAny(screen({ brand: 'A BATHING APE', title: 'BAPE STA 低帮…' }, 'C')).nameCn, 'A BATHING APE BAPE STA 低帮');
+});
+
 test('Poizon 12.12: в плане — название без иероглифов, дата заказа из «创建时间», площадка для поиска фото', () => {
   const file = `${BLOCK_MARK}\n2026-12-12T18:11:00+03:00\n${screen().join('\n')}\nIMG:${'A'.repeat(200)}\n`;
   const p = { id: 'p1', name: 'Тест', sessions: [], clientIds: [] };
@@ -232,6 +315,22 @@ test('Poizon, фото: строки товара на снимке нет — �
   // текст товара есть, а в квадрате фото пусто (не прогрузилось)
   goods(p, 316, { product: false });
   assert.equal(findPoizonThumbBox(p.data, W, H), null);
+});
+
+test('Poizon, фото: значок нижней панели с подписями справа (снимок под затемнением) — не фото товара', () => {
+  const p = picture();
+  // значок начинается левее квадрата фото, справа от него две строки текста
+  p.rect(24, 1300, 60, 40, [200, 200, 200]);
+  p.textRow(170, 330, 1296);
+  p.textRow(170, 330, 1330);
+  assert.equal(findPoizonThumbBox(p.data, W, H), null);
+  // круглая кнопка окна «поделиться» справа от значка и подпись под ней — тоже не товар
+  const q = picture();
+  q.rect(0, 1270, W, 140, [60, 60, 60]); // затемнение во всю ширину
+  q.rect(40, 1300, 60, 40, [160, 160, 160]);
+  q.rect(170, 1290, 60, 60, [250, 250, 250]);
+  for (let x = 170; x < 330; x += 20) q.rect(x, 1362, 14, 18, [230, 230, 230]);
+  assert.equal(findPoizonThumbBox(q.data, W, H), null);
 });
 
 test('Poizon, фото: крупное фото на весь квадрат', () => {

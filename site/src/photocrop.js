@@ -61,7 +61,9 @@ export function findPoizonThumbBox(data, w, h) {
   const G1 = Math.round(w * 0.234);
   const T0 = Math.round(w * 0.24);
   const T1 = Math.round(w * 0.33);
-  const drawn = (y) => !!bg[y] && frac(y, X0 + 3, X1 - 3) > 0.03 && frac(y, G0, G1) < 0.05;
+  // слева от квадрата до края экрана пусто: значки нижней панели («客服») начинаются левее квадрата — это не фото
+  const M0 = Math.round(w * 0.02);
+  const drawn = (y) => !!bg[y] && frac(y, X0 + 3, X1 - 3) > 0.03 && frac(y, G0, G1) < 0.05 && frac(y, M0, X0 - 2) < 0.05;
   const text = (y) => !!bg[y] && frac(y, T0, T1) > 0.03;
   for (let y = Math.round(h * 0.06); y < h; y++) {
     if (!drawn(y)) continue;
@@ -79,13 +81,18 @@ export function findPoizonThumbBox(data, w, h) {
     let rows = 0;
     let bands = 0;
     let first = -1;
+    let run = 0; // высота текущей полосы
+    let tallest = 0;
     for (let k = from; k <= to; k++) {
-      if (!text(k)) continue;
+      if (!text(k)) { run = 0; continue; }
       rows += 1;
       if (first < 0) first = k;
-      if (k === from || !text(k - 1)) bands += 1;
+      if (run === 0) bands += 1;
+      run += 1;
+      tallest = Math.max(tallest, run);
     }
-    if (rows < side * 0.25 || bands < 2) continue;
+    // строка текста невысокая; сплошная фигура справа (круглая кнопка окна «поделиться») — не текст
+    if (rows < side * 0.25 || bands < 2 || tallest > w * 0.06) continue;
     // верх квадрата — чуть выше первой строки текста (бренд стоит у верхнего края фото);
     // нарисованное должно остаться внутри
     const inner = side - 4;
