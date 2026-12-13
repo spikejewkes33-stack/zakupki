@@ -88,23 +88,34 @@ export function carrierByTrack(track) {
 const KNOWN_TRACK = /^(?:7[39]\d{12}|46\d{13}|77\d{13}|(?:98|82)\d{11}|YT\d{13}|JT\d{13}|DPK\d{12}|SF\d{13})$/;
 export const knownTrack = (t) => KNOWN_TRACK.test(String(t || ''));
 
+// «YT0…» у 圆通: iPhone читает ноль после «YT» буквой O («YTO» — ещё и название перевозчика). В настоящих файлах
+// пользователя 12.12 и 13.12.2026 так прочитаны 26 снимков из 121 с треком 圆通; на картинке такого снимка стоит ноль.
+// Трек «YTO» + 12 цифр — это «YT0» + 12 цифр. Правило узкое: другие буквы на месте цифр и другие перевозчики
+// (JT, SF, DPK, треки из одних цифр) в настоящих снимках не встречались — их не трогаем. Если на экране назван
+// другой перевозчик, трек тоже не трогаем.
+const NOT_YTO = /中通|韵达|极兔|申通|顺丰|邮政|EMS|京东|德邦|百世|丹鸟/;
+export const zeroForO = (track, carrier = '') => (/^YTO\d{12}$/.test(track) && !NOT_YTO.test(carrier) ? `YT0${track.slice(3)}` : track);
+
 // Номер перед кнопкой «复制» (raw — текст после подписи до конца строки). На экране между номером и кнопкой
 // черта «|»; iPhone иногда читает её как «1», «I» или «l», и такой знак прилипал к номеру (жалоба 13.12.2026).
 // Знак в конце отбрасываем уверенно (sure), если без него получается номер известного вида, а с ним — нет.
 // Вид номера незнаком — отбрасываем только знак, стоящий отдельно или буквой после цифр вплотную перед «复制»
 // при отсутствии настоящей черты, и говорим об этом (sure = false). Иначе номер берём как есть.
-export function trackBeforeCopy(raw) {
+// carrier — перевозчик с экрана, если назван: нужен правилу «YTO → YT0» (zero: true — ноль был прочитан буквой O).
+export function trackBeforeCopy(raw, carrier = '') {
   const s = String(raw || '');
   const bar = s.search(/[|｜]/);
   const copy = s.indexOf('复制');
   const head = bar >= 0 ? s.slice(0, bar) : copy >= 0 ? s.slice(0, copy) : s;
   const m = /[A-Za-z0-9][A-Za-z0-9 ]{6,40}[A-Za-z0-9]/.exec(head);
   if (!m) return { track: '', stray: '', sure: true };
-  const full = m[0].replace(/\s+/g, '').toUpperCase();
+  const read = m[0].replace(/\s+/g, '').toUpperCase();
+  const zero = (was, now) => (was !== now ? { zero: true } : {});
+  const full = zeroForO(read, carrier);
   const last = m[0].slice(-1);
-  if (knownTrack(full) || !/[1Il]/.test(last)) return { track: full, stray: '', sure: true };
-  const cut = full.slice(0, -1);
-  if (knownTrack(cut)) return { track: cut, stray: last, sure: true };
+  if (knownTrack(full) || !/[1Il]/.test(last)) return { track: full, stray: '', sure: true, ...zero(read, full) };
+  const cut = zeroForO(read.slice(0, -1), carrier);
+  if (knownTrack(cut)) return { track: cut, stray: last, sure: true, ...zero(read.slice(0, -1), cut) };
   const rightBeforeCopy = bar < 0 && copy >= 0 && head.trimEnd().endsWith(m[0]);
   if (rightBeforeCopy && (/\s[1Il]$/.test(m[0]) || /\d[Il]$/.test(m[0]))) return { track: cut, stray: last, sure: false };
   return { track: full, stray: '', sure: true };

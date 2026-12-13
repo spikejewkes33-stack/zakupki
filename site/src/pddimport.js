@@ -7,7 +7,7 @@
 import { clientForTime } from './order.js';
 import { ruName, nameFromTranslation } from './names.js';
 import { detectShop, PARSERS } from './shops.js';
-import { fixNumbers, carrierLabel, toFen, MONEY, logisticsStatus, sameGoods, qtyIsPrice, guardQty, trackBeforeCopy, knownTrack, hasStrayTail } from './ocr.js';
+import { fixNumbers, carrierLabel, toFen, MONEY, logisticsStatus, sameGoods, qtyIsPrice, guardQty, trackBeforeCopy, knownTrack, hasStrayTail, zeroForO } from './ocr.js';
 
 export { carrierLabel };
 
@@ -239,7 +239,7 @@ export function parseOrder(lines) {
   }
   // Когда продавец уже отправил, на экране заказа есть «物流公司» и «快递单号» — трек сразу.
   const carrierCn = (labelValue(lines, /^物流公司/).match(/[\u4e00-\u9fa5A-Za-z]{2,12}/) || [''])[0];
-  const tr = trackBeforeCopy(labelValue(lines, /^(?:快递单号|运单号|物流单号)/, true));
+  const tr = trackBeforeCopy(labelValue(lines, /^(?:快递单号|运单号|物流单号)/, true), carrierCn);
   const track = tr.track;
   if (!tr.sure) doubts.push(`проверьте трек ${track}: знак «${tr.stray}» перед «复制» принял за черту-разделитель и убрал`);
   if (!orderNo) doubts.push('нет номера заказа (订单号) — прокрутите экран, чтобы он был виден, и снимите ещё раз; без него трек не привяжется');
@@ -259,7 +259,7 @@ export function parseLogistics(lines) {
   for (const l of lines) {
     const m = CARRIER.exec(l);
     if (!m || /电话|快递员|联系|客服/.test(l.slice(0, m.index + m[1].length))) continue;
-    const tr = m[2].replace(/\s+/g, '').toUpperCase();
+    const tr = zeroForO(m[2].replace(/\s+/g, '').toUpperCase(), m[1]);
     if (tr.length < 8) continue;
     carrier = m[1];
     track = tr;
@@ -493,11 +493,14 @@ export function buildPlan(blocks, ctx) {
     const via = attach(t);
     if (via) plan.pendingResolved.push({ ...t, via });
   }
-  // Починка карточек, записанных до 13.12.2026: черта «|» перед «复制», прочитанная как «1», «I» или «l», прилипала
-  // к треку и к номеру заказа. Если снимок (в том числе уже забранный) относится к карточке по номеру заказа,
-  // а в карточке стоит «верный номер + лишний знак» — меняем на верный. Другие поля не трогаем.
+  // Починка карточек, записанных до 13.12.2026. Две ошибки чтения: черта «|» перед «复制», прочитанная как «1», «I» или «l»,
+  // прилипала к треку и к номеру заказа; ноль после «YT» читался буквой O («YTO…» вместо «YT0…», zero: true).
+  // Если снимок (в том числе уже забранный) относится к карточке по номеру заказа, а в карточке стоит такой
+  // испорченный номер — меняем на верный. Другие поля не трогаем.
   plan.fixes = [];
-  const suspect = (x) => PDD_NO.test(norm(x.pddOrderNo).slice(0, -1)) || (!knownTrack(norm(x.track)) && knownTrack(norm(x.track).slice(0, -1)) && /[1IL]$/.test(norm(x.track)));
+  const unO = (t) => norm(t).replace(/^YTO(?=\d{12,13}$)/, 'YT0');
+  const suspect = (x) => PDD_NO.test(norm(x.pddOrderNo).slice(0, -1)) || unO(x.track) !== norm(x.track)
+    || (!knownTrack(norm(x.track)) && knownTrack(norm(x.track).slice(0, -1)) && /[1IL]$/.test(norm(x.track)));
   if (live.some(suspect)) {
     const done = new Set();
     const known = new Map(parsed.map((x) => [x.block.id, x.r]));
@@ -509,9 +512,10 @@ export function buildPlan(blocks, ctx) {
       const it = byOrder(r.orderNo);
       if (!it || plan.fixes.some((f) => f.itemId === it.id)) continue;
       const patch = {};
-      if (knownTrack(r.track) && hasStrayTail(it.track, r.track)) patch.track = r.track;
+      const zero = unO(it.track) !== norm(it.track);
+      if (knownTrack(r.track) && (hasStrayTail(unO(it.track), r.track) || (zero && unO(it.track) === r.track))) patch.track = r.track;
       if (hasStrayTail(it.pddOrderNo, r.orderNo)) patch.pddOrderNo = r.orderNo;
-      if (Object.keys(patch).length) plan.fixes.push({ itemId: it.id, blockId: b.id, patch, was: { track: it.track, pddOrderNo: it.pddOrderNo } });
+      if (Object.keys(patch).length) plan.fixes.push({ itemId: it.id, blockId: b.id, patch, was: { track: it.track, pddOrderNo: it.pddOrderNo }, ...(zero && patch.track ? { zero: true } : {}) });
     }
   }
   // Свежие непонятые снимки — сверху, старые (их уже показывали в прошлый раз) — ниже.

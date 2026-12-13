@@ -386,7 +386,7 @@ export async function applyImport(plan) {
   }
   for (const t of plan.pending) done.push(t.blockId);
   // Треки и номера заказов с прилипшим знаком: в историю товара пишется «исправлено автоматически».
-  for (const f of plan.fixes || []) await commit('items', f.itemId, f.patch, 'track-fix');
+  for (const f of plan.fixes || []) await commit('items', f.itemId, f.patch, f.zero ? 'track-zero' : 'track-fix');
   // Трек, ждавший карточку, убираем из «ждут» только если его действительно записали (галочки не сняты).
   const applied = (t) => (t.via?.newKey ? plan.newItems.some((n) => n.key === t.via.newKey && !n.skip && (!t.via.guess || n.track === t.track))
     : plan.tracks.some((x) => x.blockId === t.via?.trackBlockId && !x.skip));

@@ -5,7 +5,7 @@ import 'fake-indexeddb/auto';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { trackBeforeCopy, hasStrayTail, knownTrack } from '../site/src/ocr.js';
+import { trackBeforeCopy, hasStrayTail, knownTrack, zeroForO } from '../site/src/ocr.js';
 import { classifyAny, buildPlan, splitBlocks, BLOCK_MARK } from '../site/src/pddimport.js';
 
 const STO = '777400000000051'; // 申通: 15 цифр
@@ -189,4 +189,91 @@ test('hasStrayTail: только один лишний знак «1», «I» и�
   assert.ok(!hasStrayTail('777400000000051', '777400000000051'));
   assert.ok(!hasStrayTail('7774000000000512', '777400000000051'));
   assert.ok(!hasStrayTail('1', ''));
+});
+
+// ——— Ноль после «YT», прочитанный буквой O (圆通) ———
+// В настоящих файлах пользователя 12.12 и 13.12.2026 так прочитаны 26 снимков: на экране «YT0» + 12 цифр, в тексте «YTO» + 12 цифр.
+// У других перевозчиков буква на месте цифры не встречалась. Номера выдуманы.
+const YT0 = 'YT0700000000012'; // как на экране
+const YTO = 'YTO700000000012'; // как прочитал iPhone
+const ytScreen = (trackLine, carrierLine = '物流公司：圆通快递', orderLine = `订单号：${ORDER} | 复制`) => screen(orderLine, trackLine)
+  .flatMap((l) => (l.startsWith('物流公司') ? (carrierLine ? [carrierLine] : []) : [l]));
+
+test('«YTO» + 12 цифр — это «YT0» + 12 цифр; правило узкое', () => {
+  assert.equal(zeroForO(YTO), YT0);
+  assert.equal(zeroForO(YTO, '圆通快递'), YT0);
+  assert.ok(knownTrack(zeroForO(YTO)));
+  // назван другой перевозчик — не трогаем
+  assert.equal(zeroForO(YTO, '中通快递'), YTO);
+  // верный трек и другие длины — как есть
+  for (const t of [YT0, 'YT7600000000012', 'YTO70000000001', 'YTO7000000000123', 'YTOO00000000012']) assert.equal(zeroForO(t), t, t);
+  // другие перевозчики и буква O в других местах в настоящих снимках не встречались — не трогаем
+  for (const t of ['JTO000000000012', 'SFO000000000012', 'DPK000000000012', 'DPKO00000000012', '7774O0000000051', '79O00000000001', 'YT07O0000000012']) assert.equal(zeroForO(t), t, t);
+});
+
+test('строка трека 圆通: «YTO…» с чертой, без неё и с прилипшей «1» — в трек идёт «YT0…»', () => {
+  for (const raw of [`${YTO}|复制${TIME}`, `${YTO} |复制`, `${YTO} | 复制`, `${YTO}复制`, `${YTO} 复制`, YTO, `${YTO} `]) {
+    assert.deepEqual(trackBeforeCopy(raw, '圆通快递'), { track: YT0, stray: '', sure: true, zero: true }, raw);
+    assert.deepEqual(trackBeforeCopy(raw), { track: YT0, stray: '', sure: true, zero: true }, `${raw} без перевозчика`);
+  }
+  const one = 'YTO700000000011'; // на экране «YT0…11», черта после единицы слилась с ней
+  assert.deepEqual(trackBeforeCopy(`${one}1复制`, '圆通快递'), { track: 'YT0700000000011', stray: '1', sure: true, zero: true });
+  // верно прочитанный трек не меняется и пометки «zero» нет
+  assert.deepEqual(trackBeforeCopy(`${YT0}|复制`, '圆通快递'), { track: YT0, stray: '', sure: true });
+  assert.deepEqual(trackBeforeCopy('YT7600000000012|复制', '圆通快递'), { track: 'YT7600000000012', stray: '', sure: true });
+  // 德邦 «DPK» + 12 цифр — настоящий вид
+  assert.deepEqual(trackBeforeCopy('DPK000000000012|复制', '德邦快递'), { track: 'DPK000000000012', stray: '', sure: true });
+});
+
+test('экран заказа PDD: перевозчик 圆通 или не назван — трек «YT0…»; назван другой — как прочитано', () => {
+  const ok = classifyAny(ytScreen(`快递单号：${YT0}|复制${TIME}`));
+  for (const lines of [ytScreen(`快递单号：${YTO}|复制${TIME}`), ytScreen(`快递单号：${YTO} |复制`), ytScreen(`快递单号：${YTO}|复制`, '')]) {
+    const r = classifyAny(lines);
+    assert.equal(r.track, YT0);
+    assert.equal(r.orderNo, ORDER);
+    assert.deepEqual(r.doubts, ok.doubts);
+  }
+  assert.equal(classifyAny(ytScreen(`快递单号：${YTO}|复制`)).carrier, ok.carrier);
+  assert.equal(classifyAny(ytScreen(`快递单号：${YTO}|复制`, '物流公司：中通快递')).track, YTO);
+  assert.equal(classifyAny(ytScreen('快递单号：DPK000000000012|复制', '物流公司：德邦快递')).track, 'DPK000000000012');
+});
+
+test('экран логистики PDD: «圆通快递：YTO…» — трек «YT0…»', () => {
+  const r = classifyAny([`圆通快递：${YTO}`, '复制', `订单编号：${ORDER}`, '复制', '已签收']);
+  assert.equal(r.kind, 'logistics');
+  assert.equal(r.track, YT0);
+  assert.equal(classifyAny([`极兔速递：JT0000000000051`, '复制', `订单编号：${ORDER}`]).track, 'JT0000000000051');
+});
+
+test('починка: в карточке «YTO…», снимок того же заказа (уже забранный) — трек становится «YT0…»', () => {
+  const blocks = splitBlocks(file(ytScreen(`快递单号：${YTO}|复制${TIME}`)));
+  const plan = buildPlan(blocks, ctx([card({ track: YTO, pddOrderNo: ORDER, carrier: '圆通快递 (YTO)' })], blocks));
+  assert.equal(plan.newItems.length, 0);
+  assert.deepEqual(plan.fixes, [{ itemId: 'i1', blockId: blocks[0].id, patch: { track: YT0 }, was: { track: YTO, pddOrderNo: ORDER }, zero: true }]);
+  // трек уже верный, чужой заказ, удалённая карточка, другой трек с «YTO» — ничего
+  for (const c of [card({ track: YT0, pddOrderNo: ORDER }), card({ track: YTO, pddOrderNo: '261111-800000000000009' }), card({ track: YTO, pddOrderNo: ORDER, deleted: true }), card({ track: 'YTO700000000099', pddOrderNo: ORDER })]) {
+    assert.deepEqual(buildPlan(blocks, ctx([c], blocks)).fixes, [], JSON.stringify(c));
+  }
+  // в карточке и буква O, и прилипшая «1»
+  const both = splitBlocks(file(ytScreen('快递单号：YTO7000000000111复制')));
+  assert.deepEqual(buildPlan(both, ctx([card({ track: 'YTO7000000000111', pddOrderNo: ORDER })], both)).fixes.map((f) => [f.patch, f.zero]), [[{ track: 'YT0700000000011' }, true]]);
+});
+
+test('починка на «телефоне»: «YTO…» → «YT0…», в истории — «ноль был прочитан буквой O»', async () => {
+  const S = await import('../site/src/store.js');
+  const { emptyItem } = await import('../site/src/model.js');
+  const p = S.activePurchase();
+  const c = [...S.state.clients.values()][0];
+  const no = '261111-800000000000777';
+  await S.saveItem({ ...emptyItem(p.id, c.id), name: 'Шарф', nameCn: '围巾', qty: 1, paidFen: 990, track: YTO, pddOrderNo: no, carrier: '圆通快递 (YTO)', status: 4, note: 'заметка' });
+  const id = [...S.state.items.values()].find((x) => x.name === 'Шарф').id;
+  const blocks = splitBlocks(file(ytScreen(`快递单号：${YTO}|复制${TIME}`, '物流公司：圆通快递', `订单号：${no} | 复制`)));
+  const plan = buildPlan(blocks, { items: [...S.state.items.values()], purchases: S.state.purchases, activePurchaseId: p.id, importedIds: new Set(blocks.map((b) => b.id)), pending: [] });
+  assert.equal(plan.fixes.length, 1);
+  assert.equal((await S.applyImport(plan)).fixed, 1);
+  const it = S.state.items.get(id);
+  assert.deepEqual([it.track, it.pddOrderNo, it.name, it.paidFen, it.carrier, it.status, it.note], [YT0, no, 'Шарф', 990, '圆通快递 (YTO)', 4, 'заметка']);
+  const ev = S.eventsFor(id).find((e) => e.action === 'track-zero');
+  assert.ok(ev, 'нет записи в истории');
+  assert.deepEqual(ev.changes.track, [YTO, YT0]);
 });

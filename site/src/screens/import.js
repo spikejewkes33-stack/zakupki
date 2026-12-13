@@ -180,12 +180,13 @@ export function ImportScreen() {
   const multiPurchase = new Set(plan.newItems.map((n) => n.purchaseId)).size > 1;
   // Нечего записывать — только если в файле нет ни одного нового понятного снимка.
   const fixes = plan.fixes || [];
+  const zeroFixes = fixes.filter((f) => f.zero).length;
   const nothing = !active.length && !plan.tracks.length && !plan.updates.length && !plan.pending.length && !(plan.pendingResolved || []).length && !fixes.length;
   const onlySeen = !active.length && !realTracks.length && !plan.updates.some((u) => Object.keys(u.patch).length || u.photoBlob) && !plan.pending.length && !fixes.length;
 
   // Снимок заказа, карточка которого уже есть, и на снимке для неё ничего нового (фото искали — не нашли или оно уже есть).
   const hasNews = (u) => Object.keys(u.patch).length || u.photoBlob;
-  const already = plan.updates.filter((u) => !hasNews(u) && (!u.image || u.photoTried));
+  const already = plan.updates.filter((u) => !hasNews(u) && (!u.image || u.photoTried) && !(plan.fixes || []).some((f) => f.itemId === u.itemId));
   const freshUnknown = plan.unknown.filter((u) => u.fresh);
   const oldUnknown = plan.unknown.filter((u) => !u.fresh);
   const unknownCard = (u) => html`<div class="card small"><div class="muted">${u.time ? timeRu(u.time) : 'время нажатия неизвестно'} · ${u.doubts.join('; ')}</div>
@@ -221,7 +222,8 @@ export function ImportScreen() {
       <div>Треков привяжу: <b>${tracks}</b></div>
       ${plan.updates.some((u) => Object.keys(u.patch).length || u.photoBlob) && html`<div>Дополню ваши карточки: <b>${plan.updates.filter((u) => Object.keys(u.patch).length || u.photoBlob).length}</b></div>`}
       ${plan.pending.length > 0 && html`<div>Треков без карточки (подождут): <b>${plan.pending.length}</b></div>`}
-      ${fixes.length > 0 && html`<div>Исправлю номера с лишним знаком: <b>${fixes.length}</b></div>`}
+      ${fixes.length - zeroFixes > 0 && html`<div>Исправлю номера с лишним знаком: <b>${fixes.length - zeroFixes}</b></div>`}
+      ${zeroFixes > 0 && html`<div>Исправлю треки, где ноль был прочитан буквой O: <b>${zeroFixes}</b></div>`}
       ${already.length > 0 && html`<div>Уже есть в приложении: <b>${already.length}</b></div>`}
       ${freshUnknown.length > 0 && html`<div class="warn-text">Не понял снимков: <b>${freshUnknown.length}</b></div>`}
       ${oldUnknown.length > 0 && html`<div class="muted">Не понял ещё в прошлые разы: ${oldUnknown.length}</div>`}
@@ -259,7 +261,7 @@ export function ImportScreen() {
       <div class="list">${plan.pending.map((t) => html`<div class="row"><div class="row-main"><div class="row-title mono">${t.track}</div>
         <div class="row-sub">заказ ${t.orderNo || '—'} · ${t.carrier}. Привяжется, когда появится снимок экрана этого заказа.</div></div></div>`)}</div>`}
 
-    ${fixes.length > 0 && html`<h3>Исправлю номера с лишним знаком</h3>
+    ${fixes.length > 0 && html`<h3>Исправлю номера</h3>
       <div class="list">${fixes.map((f) => {
         const it = S.state.items.get(f.itemId);
         return html`<div class="row"><div class="row-main"><div class="row-title">${itemTitle(it)}</div>
@@ -267,7 +269,9 @@ export function ImportScreen() {
           ${f.patch.track && html`<div class="small">Трек: <span class="mono">${f.was.track}</span> → <b class="mono">${f.patch.track}</b></div>`}
           ${f.patch.pddOrderNo && html`<div class="small">Заказ: <span class="mono">${f.was.pddOrderNo}</span> → <b class="mono">${f.patch.pddOrderNo}</b></div>`}</div></div>`;
       })}</div>
-      <p class="muted small">На снимке между номером и кнопкой «复制» стоит черта. Раньше она иногда читалась как «1» или буква и прилипала к номеру. Нажмите «Записать» — номера станут как на снимке.</p>`}
+      ${fixes.length - zeroFixes > 0 && html`<p class="muted small">Лишний знак: на снимке между номером и кнопкой «复制» стоит черта. Раньше она иногда читалась как «1» или буква и прилипала к номеру.</p>`}
+      ${zeroFixes > 0 && html`<p class="muted small">Ноль и буква O: у треков 圆通 после «YT» стоит ноль, а iPhone иногда читает его буквой O («YTO…»). Такой трек не совпадает со штрихкодом на посылке.</p>`}
+      <p class="muted small">Нажмите «Записать» — номера станут как на снимке.</p>`}
 
     ${already.length > 0 && html`<h3>Уже есть в приложении</h3>
       <div class="list">${already.map((u) => {
