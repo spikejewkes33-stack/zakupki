@@ -179,8 +179,9 @@ export function ImportScreen() {
   const tracks = realTracks.length + active.filter((n) => n.track).length;
   const multiPurchase = new Set(plan.newItems.map((n) => n.purchaseId)).size > 1;
   // Нечего записывать — только если в файле нет ни одного нового понятного снимка.
-  const nothing = !active.length && !plan.tracks.length && !plan.updates.length && !plan.pending.length && !(plan.pendingResolved || []).length;
-  const onlySeen = !active.length && !realTracks.length && !plan.updates.some((u) => Object.keys(u.patch).length || u.photoBlob) && !plan.pending.length;
+  const fixes = plan.fixes || [];
+  const nothing = !active.length && !plan.tracks.length && !plan.updates.length && !plan.pending.length && !(plan.pendingResolved || []).length && !fixes.length;
+  const onlySeen = !active.length && !realTracks.length && !plan.updates.some((u) => Object.keys(u.patch).length || u.photoBlob) && !plan.pending.length && !fixes.length;
 
   // Снимок заказа, карточка которого уже есть, и на снимке для неё ничего нового (фото искали — не нашли или оно уже есть).
   const hasNews = (u) => Object.keys(u.patch).length || u.photoBlob;
@@ -196,7 +197,7 @@ export function ImportScreen() {
     setBusy(true);
     try {
       const r = await S.applyImport(plan);
-      toast(`Готово: товаров ${r.created}, треков ${r.tracks}`);
+      toast(`Готово: товаров ${r.created}, треков ${r.tracks}${r.fixed ? `, исправлено номеров: ${r.fixed}` : ''}`);
       const pid = active[0]?.purchaseId || S.activePurchase()?.id;
       go(pid ? `/p/${pid}` : '/');
     } catch (e) {
@@ -211,6 +212,7 @@ export function ImportScreen() {
       <div class="eyebrow">Что в файле</div>
       <div>Снимков в файле: <b>${plan.total}</b>${plan.lastTime ? html` · последний: <b>${timeRu(plan.lastTime)}</b>` : ''}</div>
       ${plan.fresh > 0 ? html`<div>Новых с прошлого раза: <b>${plan.fresh}</b></div>`
+        : (plan.fixes || []).length ? html`<div class="muted">Новых снимков с прошлого раза нет — исправлю номера в уже записанных карточках.</div>`
         : html`<div class="card warn"><b>Новых снимков в файле нет.</b> ${plan.lastTime ? `Последний снимок сделан ${timeRu(plan.lastTime)}. ` : ''}Если вы только что нажимали Кнопку действия — «Команда» не дописала снимок в файл.
           Что сделать: откройте заказ, нажмите Кнопку действия и дождитесь вибрации. Потом вернитесь сюда, нажмите «Отмена» и выберите файл PDD.txt заново.
           <a class="btn block" href="#/help">Как настроить «Команду»</a></div>`}
@@ -219,6 +221,7 @@ export function ImportScreen() {
       <div>Треков привяжу: <b>${tracks}</b></div>
       ${plan.updates.some((u) => Object.keys(u.patch).length || u.photoBlob) && html`<div>Дополню ваши карточки: <b>${plan.updates.filter((u) => Object.keys(u.patch).length || u.photoBlob).length}</b></div>`}
       ${plan.pending.length > 0 && html`<div>Треков без карточки (подождут): <b>${plan.pending.length}</b></div>`}
+      ${fixes.length > 0 && html`<div>Исправлю номера с лишним знаком: <b>${fixes.length}</b></div>`}
       ${already.length > 0 && html`<div>Уже есть в приложении: <b>${already.length}</b></div>`}
       ${freshUnknown.length > 0 && html`<div class="warn-text">Не понял снимков: <b>${freshUnknown.length}</b></div>`}
       ${oldUnknown.length > 0 && html`<div class="muted">Не понял ещё в прошлые разы: ${oldUnknown.length}</div>`}
@@ -255,6 +258,16 @@ export function ImportScreen() {
     ${plan.pending.length > 0 && html`<h3>Треки без карточки</h3>
       <div class="list">${plan.pending.map((t) => html`<div class="row"><div class="row-main"><div class="row-title mono">${t.track}</div>
         <div class="row-sub">заказ ${t.orderNo || '—'} · ${t.carrier}. Привяжется, когда появится снимок экрана этого заказа.</div></div></div>`)}</div>`}
+
+    ${fixes.length > 0 && html`<h3>Исправлю номера с лишним знаком</h3>
+      <div class="list">${fixes.map((f) => {
+        const it = S.state.items.get(f.itemId);
+        return html`<div class="row"><div class="row-main"><div class="row-title">${itemTitle(it)}</div>
+          <div class="row-sub">${S.clientName(it.clientId)}</div>
+          ${f.patch.track && html`<div class="small">Трек: <span class="mono">${f.was.track}</span> → <b class="mono">${f.patch.track}</b></div>`}
+          ${f.patch.pddOrderNo && html`<div class="small">Заказ: <span class="mono">${f.was.pddOrderNo}</span> → <b class="mono">${f.patch.pddOrderNo}</b></div>`}</div></div>`;
+      })}</div>
+      <p class="muted small">На снимке между номером и кнопкой «复制» стоит черта. Раньше она иногда читалась как «1» или буква и прилипала к номеру. Нажмите «Записать» — номера станут как на снимке.</p>`}
 
     ${already.length > 0 && html`<h3>Уже есть в приложении</h3>
       <div class="list">${already.map((u) => {

@@ -7,7 +7,7 @@
 import { clientForTime } from './order.js';
 import { ruName, nameFromTranslation } from './names.js';
 import { detectShop, PARSERS } from './shops.js';
-import { fixNumbers, carrierLabel, toFen, MONEY, logisticsStatus, sameGoods, qtyIsPrice, guardQty } from './ocr.js';
+import { fixNumbers, carrierLabel, toFen, MONEY, logisticsStatus, sameGoods, qtyIsPrice, guardQty, trackBeforeCopy, knownTrack, hasStrayTail } from './ocr.js';
 
 export { carrierLabel };
 
@@ -99,11 +99,19 @@ const SHOP_HINT = /店$|旗舰|专营|官方|工厂|商行|百货|超市|小铺|
 const CARRIER = /((?:[一-龥]{2,8}?(?:快递|速递|快运|物流|速运|邮政|特快))|EMS)\s*[:：]\s*([A-Za-z0-9][A-Za-z0-9 ]{6,40}[A-Za-z0-9])/;
 
 
+// У PDD после дефиса ровно 15 цифр. Черта «|» перед «复制», прочитанная как «1», прилипает к номеру шестнадцатой цифрой:
+// «…933 1复制» → после склейки цифр «…9331复制». Такую «1» отбрасываем.
+function orderNoIn(l) {
+  const m = ORDER_NO.exec(l);
+  if (!m) return '';
+  const after = l.slice(m.index + m[1].length);
+  return /^\d{6}-\d{15}1$/.test(m[1]) && /^\s*[|｜]?\s*复制/.test(after) ? m[1].slice(0, -1) : m[1];
+}
 function findOrderNo(lines) {
   const fixed = lines.map(fixNumbers);
   let no = '';
-  for (const l of fixed) if (/订单(?:编)?号/.test(l) && ORDER_NO.test(l)) { no = ORDER_NO.exec(l)[1]; break; }
-  if (!no) for (const l of fixed) if (ORDER_NO.test(l)) { no = ORDER_NO.exec(l)[1]; break; }
+  for (const l of fixed) if (/订单(?:编)?号/.test(l) && ORDER_NO.test(l)) { no = orderNoIn(l); break; }
+  if (!no) for (const l of fixed) if (ORDER_NO.test(l)) { no = orderNoIn(l); break; }
   return no;
 }
 // Номер заказа PDD: 6 цифр даты, дефис, 15 цифр. Другая длина — вероятно, распознано с ошибкой.
@@ -114,14 +122,16 @@ const orderNoDoubt = (no) => (no && !/^\d{6}-\d{15}$/.test(no) ? `номер з�
 const TABLE_LABEL = /^(?:该规格|已购|合计|店铺|商品|实付|共优惠|订单|支付|物流公司|快递单号|下单|拼单|发货|关联|优惠|运费)/;
 
 // «Метка：значение» в одной строке или значение следующей строкой (Live Text читает таблицу по-разному).
-function labelValue(lines, label) {
+// whole — вернуть строку целиком, вместе с чертой «|» и тем, что после неё (нужно, чтобы отличить черту от знака номера).
+function labelValue(lines, label, whole = false) {
   const i = lines.findIndex((l) => label.test(l));
   if (i < 0) return '';
-  const same = lines[i].replace(label, '').replace(/^[\s:：]+/, '').replace(/[|｜].*$/, '').trim();
-  if (same) return same;
+  const raw = lines[i].replace(label, '').replace(/^[\s:：]+/, '');
+  const same = raw.replace(/[|｜].*$/, '').trim();
+  if (same) return whole ? raw : same;
   const next = (lines[i + 1] || '').replace(/[|｜].*$/, '').trim();
   if (/[:：]/.test(next) || TABLE_LABEL.test(next)) return '';
-  return next;
+  return whole ? lines[i + 1] : next;
 }
 
 // Название без «展开», имени магазина, цены и «…» (Live Text склеивает их с названием).
@@ -229,8 +239,9 @@ export function parseOrder(lines) {
   }
   // Когда продавец уже отправил, на экране заказа есть «物流公司» и «快递单号» — трек сразу.
   const carrierCn = (labelValue(lines, /^物流公司/).match(/[\u4e00-\u9fa5A-Za-z]{2,12}/) || [''])[0];
-  const trackRaw = labelValue(lines, /^(?:快递单号|运单号|物流单号)/);
-  const track = ((trackRaw.match(/[A-Za-z0-9][A-Za-z0-9 ]{6,40}[A-Za-z0-9]/) || [''])[0]).replace(/\s+/g, '').toUpperCase();
+  const tr = trackBeforeCopy(labelValue(lines, /^(?:快递单号|运单号|物流单号)/, true));
+  const track = tr.track;
+  if (!tr.sure) doubts.push(`проверьте трек ${track}: знак «${tr.stray}» перед «复制» принял за черту-разделитель и убрал`);
   if (!orderNo) doubts.push('нет номера заказа (订单号) — прокрутите экран, чтобы он был виден, и снимите ещё раз; без него трек не привяжется');
   const nd = orderNoDoubt(orderNo);
   if (nd) doubts.push(nd);
@@ -305,7 +316,10 @@ export function buildPlan(blocks, ctx) {
   const plan = { newItems: [], updates: [], tracks: [], pending: [], unknown: [], skipped: 0,
     total: blocks.length, lastTime: blocks.reduce((best, b) => (ms(b.time) > ms(best) ? b.time : best), ''), fresh: 0 };
   const live = ctx.items.filter((x) => !x.deleted);
-  const byOrder = (no) => live.find((x) => no && norm(x.pddOrderNo) === norm(no));
+  // Карточка заказа: по номеру; если не нашлась — по номеру с прилипшей «1» (ошибка разбора до 13.12.2026, см. plan.fixes).
+  const PDD_NO = /^\d{6}-\d{15}$/;
+  const byOrder = (no) => live.find((x) => no && norm(x.pddOrderNo) === norm(no))
+    || (PDD_NO.test(no) ? live.find((x) => norm(x.pddOrderNo) === `${no}1`) : undefined);
   const byTrack = (tr) => live.filter((x) => tr && norm(x.track) === norm(tr));
   const open = [...ctx.purchases.values()].filter((p) => !p.archived && !p.deleted);
   const seenBlocks = new Set();
@@ -478,6 +492,27 @@ export function buildPlan(blocks, ctx) {
     if (plan.pending.some((x) => x.orderNo === t.orderNo && x.track === t.track)) continue;
     const via = attach(t);
     if (via) plan.pendingResolved.push({ ...t, via });
+  }
+  // Починка карточек, записанных до 13.12.2026: черта «|» перед «复制», прочитанная как «1», «I» или «l», прилипала
+  // к треку и к номеру заказа. Если снимок (в том числе уже забранный) относится к карточке по номеру заказа,
+  // а в карточке стоит «верный номер + лишний знак» — меняем на верный. Другие поля не трогаем.
+  plan.fixes = [];
+  const suspect = (x) => PDD_NO.test(norm(x.pddOrderNo).slice(0, -1)) || (!knownTrack(norm(x.track)) && knownTrack(norm(x.track).slice(0, -1)) && /[1IL]$/.test(norm(x.track)));
+  if (live.some(suspect)) {
+    const done = new Set();
+    const known = new Map(parsed.map((x) => [x.block.id, x.r]));
+    for (const b of blocks) {
+      if (done.has(b.id)) continue;
+      done.add(b.id);
+      const r = known.get(b.id) || classifyAny(b.lines);
+      if (r.kind !== 'order' || r.app !== 'pdd' || !PDD_NO.test(r.orderNo)) continue;
+      const it = byOrder(r.orderNo);
+      if (!it || plan.fixes.some((f) => f.itemId === it.id)) continue;
+      const patch = {};
+      if (knownTrack(r.track) && hasStrayTail(it.track, r.track)) patch.track = r.track;
+      if (hasStrayTail(it.pddOrderNo, r.orderNo)) patch.pddOrderNo = r.orderNo;
+      if (Object.keys(patch).length) plan.fixes.push({ itemId: it.id, blockId: b.id, patch, was: { track: it.track, pddOrderNo: it.pddOrderNo } });
+    }
   }
   // Свежие непонятые снимки — сверху, старые (их уже показывали в прошлый раз) — ниже.
   plan.unknown.sort((a, b) => b.fresh - a.fresh || ms(b.time) - ms(a.time));

@@ -385,13 +385,15 @@ export async function applyImport(plan) {
     done.push(t.blockId);
   }
   for (const t of plan.pending) done.push(t.blockId);
+  // Треки и номера заказов с прилипшим знаком: в историю товара пишется «исправлено автоматически».
+  for (const f of plan.fixes || []) await commit('items', f.itemId, f.patch, 'track-fix');
   // Трек, ждавший карточку, убираем из «ждут» только если его действительно записали (галочки не сняты).
   const applied = (t) => (t.via?.newKey ? plan.newItems.some((n) => n.key === t.via.newKey && !n.skip && (!t.via.guess || n.track === t.track))
     : plan.tracks.some((x) => x.blockId === t.via?.trackBlockId && !x.skip));
   const resolved = new Set((plan.pendingResolved || []).filter(applied).map((t) => t.blockId));
   const pending = [...state.importInfo.pending.filter((t) => !resolved.has(t.blockId)), ...plan.pending, ...guessPending];
   await saveImportInfo({ blockIds: [...new Set([...state.importInfo.blockIds, ...done])], pending, lastImportAt: nowIso() });
-  return { created, tracks: plan.tracks.filter((t) => !t.skip && Object.keys(t.patch).length).length + plan.newItems.filter((n) => !n.skip && n.track).length };
+  return { created, fixed: (plan.fixes || []).length, tracks: plan.tracks.filter((t) => !t.skip && Object.keys(t.patch).length).length + plan.newItems.filter((n) => !n.skip && n.track).length };
 }
 
 export const dropPending = (blockId) => saveImportInfo({ pending: state.importInfo.pending.filter((t) => t.blockId !== blockId) });

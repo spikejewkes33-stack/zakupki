@@ -82,6 +82,39 @@ export function carrierByTrack(track) {
   return hit ? carrierLabel(hit[1]) : '';
 }
 
+// Виды треков, которые встречались в настоящих снимках (файл пользователя 12.12.2026: 467 заказов PDD и 15 снимков Poizon):
+// 中通 — 14 цифр, начало 79 или 73; 韵达 — 15 цифр, начало 46; 申通 — 15 цифр, начало 77; 邮政 — 13 цифр, начало 98 или 82;
+// 圆通 — YT и 13 цифр; 极兔 — JT и 13 цифр; 德邦 — DPK и 12 цифр; 顺丰 — SF и 13 цифр. Сверх увиденного ничего не добавлено.
+const KNOWN_TRACK = /^(?:7[39]\d{12}|46\d{13}|77\d{13}|(?:98|82)\d{11}|YT\d{13}|JT\d{13}|DPK\d{12}|SF\d{13})$/;
+export const knownTrack = (t) => KNOWN_TRACK.test(String(t || ''));
+
+// Номер перед кнопкой «复制» (raw — текст после подписи до конца строки). На экране между номером и кнопкой
+// черта «|»; iPhone иногда читает её как «1», «I» или «l», и такой знак прилипал к номеру (жалоба 13.12.2026).
+// Знак в конце отбрасываем уверенно (sure), если без него получается номер известного вида, а с ним — нет.
+// Вид номера незнаком — отбрасываем только знак, стоящий отдельно или буквой после цифр вплотную перед «复制»
+// при отсутствии настоящей черты, и говорим об этом (sure = false). Иначе номер берём как есть.
+export function trackBeforeCopy(raw) {
+  const s = String(raw || '');
+  const bar = s.search(/[|｜]/);
+  const copy = s.indexOf('复制');
+  const head = bar >= 0 ? s.slice(0, bar) : copy >= 0 ? s.slice(0, copy) : s;
+  const m = /[A-Za-z0-9][A-Za-z0-9 ]{6,40}[A-Za-z0-9]/.exec(head);
+  if (!m) return { track: '', stray: '', sure: true };
+  const full = m[0].replace(/\s+/g, '').toUpperCase();
+  const last = m[0].slice(-1);
+  if (knownTrack(full) || !/[1Il]/.test(last)) return { track: full, stray: '', sure: true };
+  const cut = full.slice(0, -1);
+  if (knownTrack(cut)) return { track: cut, stray: last, sure: true };
+  const rightBeforeCopy = bar < 0 && copy >= 0 && head.trimEnd().endsWith(m[0]);
+  if (rightBeforeCopy && (/\s[1Il]$/.test(m[0]) || /\d[Il]$/.test(m[0]))) return { track: cut, stray: last, sure: false };
+  return { track: full, stray: '', sure: true };
+}
+// Значение в карточке равно верному номеру с одним лишним знаком в конце («1», «I», «L») — след той же ошибки.
+export const hasStrayTail = (bad, good) => {
+  const [b, g] = [bad, good].map((x) => String(x || '').replace(/\s+/g, '').toUpperCase());
+  return !!g && b.length === g.length + 1 && b.startsWith(g) && /[1IL]$/.test(b);
+};
+
 // Тот же ли это товар (когда номера заказа нет: список заказов ↔ состав посылки на экране логистики).
 // Названия обрезаны «…» в разных местах — одно должно быть началом другого (не короче 6 знаков);
 // варианты сравниваются без пробелов и знаков («颜色:棕色--26016 尺码:L» = «颜色:棕色--26016; 尺码:L»);
